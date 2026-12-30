@@ -1,0 +1,117 @@
+{
+  "stages": [
+    {
+      "id": "watermelon",
+      "name": "冰镇大西瓜",
+      "shape": "watermelon",
+      "target": 50,
+      "radius": 134,
+      "spinSpeed": 0,
+      "tip": "经典均分！沿中线划出 50% 完美对半",
+      "juiceColor": "#ff4d6d",
+      "sparkColor": "#ffe6ea"
+    },
+    {
+      "id": "cake",
+      "name": "草莓千层蛋糕",
+      "shape": "cake",
+      "target": 50,
+      "radius": 132,
+      "spinSpeed": 0,
+      "tip": "纵横任意角度，切出 50% 丝滑千层",
+      "juiceColor": "#ff85a1",
+      "sparkColor": "#fff3d6"
+    },
+    {
+      "id": "crystal",
+      "name": "紫晶几何宝石",
+      "shape": "crystal",
+      "target": 33,
+      "radius": 134,
+      "spinSpeed": 0,
+      "tip": "三分切法！切下一块 33% 棱角紫晶",
+      "juiceColor": "#c084fc",
+      "sparkColor": "#f3e8ff"
+    },
+    {
+      "id": "sushi",
+      "name": "三文鱼厚切寿司",
+      "shape": "sushi",
+      "target": 50,
+      "radius": 128,
+      "spinSpeed": 0,
+      "tip": "直贯海苔与三文鱼芯，切出 50% 对称卷",
+      "juiceColor": "#fb923c",
+      "sparkColor": "#fff7ed"
+    },
+    {
+      "id": "pizza",
+      "name": "意式多边形披萨",
+      "shape": "pizza",
+      "target": 62,
+      "radius": 136,
+      "spinSpeed": 0,
+      "tip": "黄金分割挑战！切出 62% : 38% 芝士大块",
+      "juiceColor": "#facc15",
+      "sparkColor": "#fef9c3"
+    },
+    {
+      "id": "burger",
+      "name": "爆汁双层厚堡",
+      "shape": "burger",
+      "target": 40,
+      "radius": 130,
+      "spinSpeed": 0,
+      "tip": "四六分餐！斜切或竖切带走 40% 肉堡",
+      "juiceColor": "#f97316",
+      "sparkColor": "#fde68a"
+    },
+    {
+      "id": "jelly",
+      "name": "摇摆蜜桃果冻",
+      "shape": "jelly",
+      "target": 50,
+      "radius": 130,
+      "spinSpeed": 0.45,
+      "tip": "果冻正在缓缓旋转！抓准时机一刀对半",
+      "juiceColor": "#fda4af",
+      "sparkColor": "#ffe4e6"
+    },
+    {
+      "id": "chocolate",
+      "name": "臻选黑巧排块",
+      "shape": "chocolate",
+      "target": 38,
+      "radius": 136,
+      "spinSpeed": 0,
+      "obstacle": { "x": 36, "y": -28, "r": 19, "label": "坚果核" },
+      "tip": "避开右上角硬坚果核，切出 38% 黑巧",
+      "juiceColor": "#a16207",
+      "sparkColor": "#fde68a"
+    },
+    {
+      "id": "tart",
+      "name": "芒果星芒蛋挞",
+      "shape": "tart",
+      "target": 50,
+      "radius": 134,
+      "spinSpeed": -0.38,
+      "obstacle": { "x": -48, "y": 40, "r": 18, "label": "果核" },
+      "tip": "旋转塔身藏有硬果核，绕开它切出 50%",
+      "juiceColor": "#fbbf24",
+      "sparkColor": "#fef3c7"
+    },
+    {
+      "id": "giftbox",
+      "name": "双层礼盒·避雷切",
+      "shape": "giftbox",
+      "target": 50,
+      "radius": 134,
+      "spinSpeed": 0,
+      "obstacle": { "x": 0, "y": -44, "r": 20, "label": "炸弹钉" },
+      "tip": "终极考验！避开上方红色炸弹钉，横斜切出 50%",
+      "juiceColor": "#f43f5e",
+      "sparkColor": "#fde047"
+    }
+  ]
+}

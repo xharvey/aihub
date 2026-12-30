@@ -1,0 +1,155 @@
+{
+  "themes": [
+    {
+      "id": "cyber",
+      "name": "赛博霓虹塔",
+      "shortName": "赛博霓虹",
+      "tagline": "霓虹天际线 · 穿透平流层",
+      "skyStages": [
+        "#1b2448",
+        "#29235c",
+        "#1a325c",
+        "#101b3b"
+      ],
+      "fogColor": "#232a57",
+      "ambientColor": "#9eb8ff",
+      "keyLightColor": "#fff1dc",
+      "rimLightColor": "#4ef2ff",
+      "cloudColor": "#4d619c",
+      "cloudEmissive": "#243163",
+      "baseColor": "#273566",
+      "baseTrimColor": "#3cf2ff",
+      "windowColor": "#63f5ff",
+      "accentGold": "#ffd55e",
+      "palette": [
+        "#ff4d94",
+        "#ff785a",
+        "#ffb84d",
+        "#38e8c6",
+        "#36b6ff",
+        "#7d6bff",
+        "#d45cff"
+      ],
+      "ctaBg": "#ff5488",
+      "ctaBgPressed": "#c93664",
+      "ctaBorder": "#ffe08a",
+      "chipActive": "#36b6ff",
+      "satelliteColor": "#52f3ff"
+    },
+    {
+      "id": "guofeng",
+      "name": "国风阁楼",
+      "shortName": "国风阁楼",
+      "tagline": "飞檐映云海 · 步步登仙阁",
+      "skyStages": [
+        "#213c47",
+        "#3a4552",
+        "#4d3748",
+        "#1e2d3b"
+      ],
+      "fogColor": "#2c4652",
+      "ambientColor": "#e7dfc8",
+      "keyLightColor": "#ffe9c2",
+      "rimLightColor": "#ffad66",
+      "cloudColor": "#8ba8a3",
+      "cloudEmissive": "#314c4d",
+      "baseColor": "#5a352c",
+      "baseTrimColor": "#f2c15a",
+      "windowColor": "#ffd97d",
+      "accentGold": "#ffcf5c",
+      "palette": [
+        "#c94a3d",
+        "#d97543",
+        "#e0a952",
+        "#5fa38b",
+        "#457f8a",
+        "#8c5a70",
+        "#bf5650"
+      ],
+      "ctaBg": "#c94a3d",
+      "ctaBgPressed": "#993127",
+      "ctaBorder": "#f7d47c",
+      "chipActive": "#d97543",
+      "satelliteColor": "#ffd26b"
+    },
+    {
+      "id": "candy",
+      "name": "甜品梦境塔",
+      "shortName": "甜品梦境",
+      "tagline": "马卡龙云城 · 软萌入星河",
+      "skyStages": [
+        "#42306b",
+        "#613b78",
+        "#454b8a",
+        "#292759"
+      ],
+      "fogColor": "#4f3a75",
+      "ambientColor": "#ffdcf0",
+      "keyLightColor": "#fff7e8",
+      "rimLightColor": "#ff9ee5",
+      "cloudColor": "#d6a8d8",
+      "cloudEmissive": "#5b3b73",
+      "baseColor": "#8f5ca6",
+      "baseTrimColor": "#ffdf85",
+      "windowColor": "#fff4c4",
+      "accentGold": "#ffe37d",
+      "palette": [
+        "#ff82a9",
+        "#ffaa7b",
+        "#ffd972",
+        "#7ee8c5",
+        "#7cc8ff",
+        "#b694ff",
+        "#ff99d6"
+      ],
+      "ctaBg": "#ff73a5",
+      "ctaBgPressed": "#cf4f7e",
+      "ctaBorder": "#fff0a6",
+      "chipActive": "#ff82a9",
+      "satelliteColor": "#ffe68a"
+    }
+  ],
+  "specialFloors": [
+    {
+      "type": "widen",
+      "name": "扩宽金层",
+      "hint": "金层加持 · 落稳自动扩宽",
+      "interval": 5,
+      "offset": 0,
+      "color": "#ffcf4a",
+      "windowColor": "#fff7c7",
+      "speedScale": 0.94,
+      "widenAmount": 0.28,
+      "bonusScore": 80
+    },
+    {
+      "type": "slow",
+      "name": "减速稳层",
+      "hint": "稳速气场 · 轻松瞄准完美对齐",
+      "interval": 6,
+      "offset": 3,
+      "color": "#4ce8d6",
+      "windowColor": "#d6fff9",
+      "speedScale": 0.72,
+      "widenAmount": 0,
+      "bonusScore": 40
+    },
+    {
+      "type": "wind",
+      "name": "侧风挑战",
+      "hint": "高空侧风 · 留意飘移节奏",
+      "interval": 7,
+      "offset": 4,
+      "color": "#a87aff",
+      "windowColor": "#f0d4ff",
+      "speedScale": 1.06,
+      "windStrength": 0.55,
+      "bonusScore": 100
+    }
+  ],
+  "titles": [
+    { "minFloor": 0, "title": "云端筑梦师" },
+    { "minFloor": 6, "title": "平流层建筑家" },
+    { "minFloor": 15, "title": "微缩城主" }
+  ]
+}

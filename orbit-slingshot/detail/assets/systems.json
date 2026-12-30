@@ -1,0 +1,285 @@
+{
+  "systems": [
+    {
+      "id": "sys-01",
+      "name": "启明星港",
+      "subtitle": "单星切线弹射",
+      "hint": "向后拖拽蓄力，借助金星引力弧线停靠空间站",
+      "launch": { "x": 0.11, "y": 0.62, "defaultAngle": -0.46, "defaultPower": 0.66 },
+      "station": { "x": 0.87, "y": 0.42, "r": 34 },
+      "planets": [
+        { "x": 0.50, "y": 0.58, "r": 54, "mass": 1.15, "kind": "gold", "color": "#f59e0b", "glow": "#fde68a", "ring": true }
+      ],
+      "stars": [
+        { "x": 0.30, "y": 0.34 },
+        { "x": 0.52, "y": 0.27 },
+        { "x": 0.72, "y": 0.33 }
+      ],
+      "asteroids": [],
+      "wormholes": [],
+      "fuel": 1.0
+    },
+    {
+      "id": "sys-02",
+      "name": "双子星环",
+      "subtitle": "双星八字引力借力",
+      "hint": "穿过双星中缝画出优雅 S 形星轨",
+      "launch": { "x": 0.10, "y": 0.72, "defaultAngle": -0.58, "defaultPower": 0.74 },
+      "station": { "x": 0.88, "y": 0.28, "r": 34 },
+      "planets": [
+        { "x": 0.36, "y": 0.34, "r": 46, "mass": 0.95, "kind": "terran", "color": "#38bdf8", "glow": "#bae6fd", "ring": false },
+        { "x": 0.64, "y": 0.68, "r": 50, "mass": 1.05, "kind": "gold", "color": "#fb923c", "glow": "#fed7aa", "ring": true }
+      ],
+      "stars": [
+        { "x": 0.27, "y": 0.54 },
+        { "x": 0.50, "y": 0.50 },
+        { "x": 0.74, "y": 0.41 }
+      ],
+      "asteroids": [],
+      "wormholes": [],
+      "fuel": 1.0
+    },
+    {
+      "id": "sys-03",
+      "name": "翡翠碎石带",
+      "subtitle": "小行星群绕行",
+      "hint": "借助翡翠星引力甩过小行星防线",
+      "launch": { "x": 0.10, "y": 0.54, "defaultAngle": -0.52, "defaultPower": 0.72 },
+      "station": { "x": 0.88, "y": 0.56, "r": 34 },
+      "planets": [
+        { "x": 0.50, "y": 0.68, "r": 52, "mass": 1.25, "kind": "emerald", "color": "#10b981", "glow": "#a7f3d0", "ring": false }
+      ],
+      "stars": [
+        { "x": 0.31, "y": 0.28 },
+        { "x": 0.53, "y": 0.24 },
+        { "x": 0.74, "y": 0.37 }
+      ],
+      "asteroids": [
+        { "x": 0.36, "y": 0.52, "r": 22 },
+        { "x": 0.50, "y": 0.42, "r": 24 },
+        { "x": 0.65, "y": 0.54, "r": 22 }
+      ],
+      "wormholes": [],
+      "fuel": 1.0
+    },
+    {
+      "id": "sys-04",
+      "name": "蓝移虫洞",
+      "subtitle": "跃迁门跨壁通道",
+      "hint": "射入青色虫洞入口，瞬移穿越陨石带直抵星港",
+      "launch": { "x": 0.10, "y": 0.72, "defaultAngle": -0.45, "defaultPower": 0.68 },
+      "station": { "x": 0.88, "y": 0.62, "r": 34 },
+      "planets": [
+        { "x": 0.73, "y": 0.30, "r": 46, "mass": 0.95, "kind": "gas", "color": "#a855f7", "glow": "#e9d5ff", "ring": true }
+      ],
+      "stars": [
+        { "x": 0.24, "y": 0.58 },
+        { "x": 0.64, "y": 0.52 },
+        { "x": 0.78, "y": 0.58 }
+      ],
+      "asteroids": [
+        { "x": 0.48, "y": 0.22, "r": 26 },
+        { "x": 0.48, "y": 0.48, "r": 28 },
+        { "x": 0.48, "y": 0.76, "r": 26 }
+      ],
+      "wormholes": [
+        { "id": "wh-a", "ax": 0.34, "ay": 0.46, "bx": 0.60, "by": 0.48, "r": 30, "color": "#00e5ff" }
+      ],
+      "fuel": 1.0
+    },
+    {
+      "id": "sys-05",
+      "name": "紫晶巨星",
+      "subtitle": "强引力外环弧线",
+      "hint": "巨星引力强劲，拉满推力贴着外大气环弯折",
+      "launch": { "x": 0.11, "y": 0.78, "defaultAngle": -0.78, "defaultPower": 0.82 },
+      "station": { "x": 0.88, "y": 0.74, "r": 34 },
+      "planets": [
+        { "x": 0.50, "y": 0.56, "r": 66, "mass": 1.75, "kind": "gas", "color": "#8b5cf6", "glow": "#ddd6fe", "ring": true }
+      ],
+      "stars": [
+        { "x": 0.27, "y": 0.30 },
+        { "x": 0.50, "y": 0.18 },
+        { "x": 0.74, "y": 0.32 }
+      ],
+      "asteroids": [
+        { "x": 0.26, "y": 0.68, "r": 20 },
+        { "x": 0.74, "y": 0.76, "r": 20 }
+      ],
+      "wormholes": [],
+      "fuel": 1.1
+    },
+    {
+      "id": "sys-06",
+      "name": "奇点边缘",
+      "subtitle": "黑洞引力弹弓",
+      "hint": "掠过黑洞吸积盘外缘获得爆发加速，飞行中按住微调",
+      "launch": { "x": 0.10, "y": 0.32, "defaultAngle": 0.24, "defaultPower": 0.76 },
+      "station": { "x": 0.88, "y": 0.72, "r": 34 },
+      "planets": [
+        { "x": 0.48, "y": 0.52, "r": 42, "mass": 2.05, "kind": "blackhole", "color": "#ff4d6d", "glow": "#fb923c", "ring": false }
+      ],
+      "stars": [
+        { "x": 0.33, "y": 0.34 },
+        { "x": 0.54, "y": 0.29 },
+        { "x": 0.74, "y": 0.54 }
+      ],
+      "asteroids": [
+        { "x": 0.32, "y": 0.74, "r": 24 },
+        { "x": 0.70, "y": 0.26, "r": 24 }
+      ],
+      "wormholes": [],
+      "fuel": 1.2
+    },
+    {
+      "id": "sys-07",
+      "name": "三星共鸣",
+      "subtitle": "三角引力走廊",
+      "hint": "利用三颗行星的拉格朗日平衡点滑行穿阵",
+      "launch": { "x": 0.09, "y": 0.50, "defaultAngle": -0.34, "defaultPower": 0.74 },
+      "station": { "x": 0.89, "y": 0.50, "r": 34 },
+      "planets": [
+        { "x": 0.34, "y": 0.72, "r": 42, "mass": 0.92, "kind": "terran", "color": "#38bdf8", "glow": "#bae6fd", "ring": false },
+        { "x": 0.52, "y": 0.25, "r": 44, "mass": 0.98, "kind": "gold", "color": "#f59e0b", "glow": "#fde68a", "ring": true },
+        { "x": 0.69, "y": 0.74, "r": 42, "mass": 0.92, "kind": "emerald", "color": "#10b981", "glow": "#a7f3d0", "ring": false }
+      ],
+      "stars": [
+        { "x": 0.32, "y": 0.42 },
+        { "x": 0.52, "y": 0.54 },
+        { "x": 0.72, "y": 0.42 }
+      ],
+      "asteroids": [],
+      "wormholes": [],
+      "fuel": 1.1
+    },
+    {
+      "id": "sys-08",
+      "name": "折跃回廊",
+      "subtitle": "双带虫洞回旋",
+      "hint": "低轨进入虫洞，高空跃出后顺着金星弧线下坠对接",
+      "launch": { "x": 0.10, "y": 0.80, "defaultAngle": -0.36, "defaultPower": 0.70 },
+      "station": { "x": 0.88, "y": 0.76, "r": 34 },
+      "planets": [
+        { "x": 0.28, "y": 0.42, "r": 42, "mass": 0.85, "kind": "terran", "color": "#38bdf8", "glow": "#bae6fd", "ring": false },
+        { "x": 0.72, "y": 0.56, "r": 46, "mass": 1.10, "kind": "gold", "color": "#f59e0b", "glow": "#fde68a", "ring": true }
+      ],
+      "stars": [
+        { "x": 0.26, "y": 0.72 },
+        { "x": 0.66, "y": 0.24 },
+        { "x": 0.83, "y": 0.52 }
+      ],
+      "asteroids": [
+        { "x": 0.48, "y": 0.32, "r": 24 },
+        { "x": 0.48, "y": 0.58, "r": 26 },
+        { "x": 0.48, "y": 0.84, "r": 24 }
+      ],
+      "wormholes": [
+        { "id": "wh-b", "ax": 0.36, "ay": 0.68, "bx": 0.58, "by": 0.24, "r": 30, "color": "#e879f9" }
+      ],
+      "fuel": 1.15
+    },
+    {
+      "id": "sys-09",
+      "name": "脉冲双星",
+      "subtitle": "重双星夹缝突围",
+      "hint": "从赤星与蓝星之间高速穿针，或绕外侧大弧线滑入",
+      "launch": { "x": 0.09, "y": 0.50, "defaultAngle": -0.08, "defaultPower": 0.86 },
+      "station": { "x": 0.89, "y": 0.48, "r": 34 },
+      "planets": [
+        { "x": 0.48, "y": 0.25, "r": 48, "mass": 1.35, "kind": "crimson", "color": "#f43f5e", "glow": "#fda4af", "ring": false },
+        { "x": 0.48, "y": 0.75, "r": 48, "mass": 1.35, "kind": "terran", "color": "#06b6d4", "glow": "#a5f3fc", "ring": false }
+      ],
+      "stars": [
+        { "x": 0.30, "y": 0.49 },
+        { "x": 0.50, "y": 0.50 },
+        { "x": 0.70, "y": 0.49 }
+      ],
+      "asteroids": [
+        { "x": 0.30, "y": 0.24, "r": 20 },
+        { "x": 0.68, "y": 0.76, "r": 20 }
+      ],
+      "wormholes": [],
+      "fuel": 1.2
+    },
+    {
+      "id": "sys-10",
+      "name": "深空迷阵",
+      "subtitle": "陨石阵与跃迁捷径",
+      "hint": "选走上方引力大道，或直穿虫洞抄近路收齐三星",
+      "launch": { "x": 0.09, "y": 0.68, "defaultAngle": -0.62, "defaultPower": 0.76 },
+      "station": { "x": 0.89, "y": 0.34, "r": 34 },
+      "planets": [
+        { "x": 0.42, "y": 0.68, "r": 46, "mass": 1.15, "kind": "emerald", "color": "#10b981", "glow": "#a7f3d0", "ring": true },
+        { "x": 0.74, "y": 0.62, "r": 44, "mass": 1.05, "kind": "gas", "color": "#a855f7", "glow": "#e9d5ff", "ring": false }
+      ],
+      "stars": [
+        { "x": 0.26, "y": 0.38 },
+        { "x": 0.56, "y": 0.26 },
+        { "x": 0.75, "y": 0.32 }
+      ],
+      "asteroids": [
+        { "x": 0.30, "y": 0.58, "r": 20 },
+        { "x": 0.46, "y": 0.40, "r": 22 },
+        { "x": 0.60, "y": 0.50, "r": 22 },
+        { "x": 0.62, "y": 0.78, "r": 22 }
+      ],
+      "wormholes": [
+        { "id": "wh-c", "ax": 0.28, "ay": 0.28, "bx": 0.62, "by": 0.24, "r": 28, "color": "#00e5ff" }
+      ],
+      "fuel": 1.2
+    },
+    {
+      "id": "sys-11",
+      "name": "视界双渊",
+      "subtitle": "黑洞与金星接力",
+      "hint": "借黑洞弹射提速，经虫洞接力绕金星精准入港",
+      "launch": { "x": 0.09, "y": 0.26, "defaultAngle": 0.26, "defaultPower": 0.80 },
+      "station": { "x": 0.89, "y": 0.76, "r": 34 },
+      "planets": [
+        { "x": 0.34, "y": 0.56, "r": 40, "mass": 1.85, "kind": "blackhole", "color": "#ff4d6d", "glow": "#fb923c", "ring": false },
+        { "x": 0.73, "y": 0.46, "r": 48, "mass": 1.20, "kind": "gold", "color": "#f59e0b", "glow": "#fde68a", "ring": true }
+      ],
+      "stars": [
+        { "x": 0.28, "y": 0.30 },
+        { "x": 0.56, "y": 0.28 },
+        { "x": 0.82, "y": 0.56 }
+      ],
+      "asteroids": [
+        { "x": 0.52, "y": 0.68, "r": 24 },
+        { "x": 0.58, "y": 0.48, "r": 20 }
+      ],
+      "wormholes": [
+        { "id": "wh-d", "ax": 0.45, "ay": 0.34, "bx": 0.64, "by": 0.22, "r": 28, "color": "#38bdf8" }
+      ],
+      "fuel": 1.25
+    },
+    {
+      "id": "sys-12",
+      "name": "终极星门",
+      "subtitle": "双虫洞奇点终章",
+      "hint": "串联双虫洞与奇点引力，开启全星域终极弹射！",
+      "launch": { "x": 0.09, "y": 0.74, "defaultAngle": -0.58, "defaultPower": 0.82 },
+      "station": { "x": 0.89, "y": 0.26, "r": 36 },
+      "planets": [
+        { "x": 0.38, "y": 0.56, "r": 40, "mass": 1.75, "kind": "blackhole", "color": "#ff4d6d", "glow": "#fb923c", "ring": false },
+        { "x": 0.72, "y": 0.64, "r": 48, "mass": 1.25, "kind": "gold", "color": "#f59e0b", "glow": "#fde68a", "ring": true }
+      ],
+      "stars": [
+        { "x": 0.22, "y": 0.46 },
+        { "x": 0.58, "y": 0.34 },
+        { "x": 0.79, "y": 0.36 }
+      ],
+      "asteroids": [
+        { "x": 0.24, "y": 0.76, "r": 20 },
+        { "x": 0.52, "y": 0.76, "r": 22 },
+        { "x": 0.56, "y": 0.52, "r": 20 },
+        { "x": 0.84, "y": 0.56, "r": 20 }
+      ],
+      "wormholes": [
+        { "id": "wh-1", "ax": 0.30, "ay": 0.26, "bx": 0.56, "by": 0.24, "r": 28, "color": "#00e5ff" },
+        { "id": "wh-2", "ax": 0.66, "ay": 0.40, "bx": 0.76, "by": 0.42, "r": 26, "color": "#e879f9" }
+      ],
+      "fuel": 1.3
+    }
+  ]
+}

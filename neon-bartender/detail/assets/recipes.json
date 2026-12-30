@@ -1,0 +1,23 @@
+{
+  "recipes": [
+    { "id": "cyber_sunrise", "name": "赛博日出", "layers": ["rose", "amber", "cyan"], "price": 128, "tag": "霓虹招牌", "needShake": true, "needGarnish": false },
+    { "id": "midnight_blue", "name": "午夜蓝调", "layers": ["cyan", "violet", "ice"], "price": 138, "tag": "冰爽微醺", "needShake": true, "needGarnish": false },
+    { "id": "neon_mojito", "name": "霓虹莫吉托", "layers": ["mint", "ice", "cyan"], "price": 148, "tag": "清爽薄荷", "needShake": true, "needGarnish": true },
+    { "id": "velvet_rose", "name": "天鹅绒玫瑰", "layers": ["rose", "violet", "amber"], "price": 158, "tag": "甜润果香", "needShake": true, "needGarnish": false },
+    { "id": "electric_ginger", "name": "电流姜汁汽水", "layers": ["amber", "mint", "ice"], "price": 145, "tag": "辛甜气泡", "needShake": true, "needGarnish": true },
+    { "id": "galaxy_mist", "name": "星云迷雾", "layers": ["violet", "cyan", "rose"], "price": 188, "tag": "隐藏特调", "needShake": true, "needGarnish": true },
+    { "id": "aurora_fizz", "name": "极光气泡塔", "layers": ["mint", "cyan", "violet"], "price": 178, "tag": "隐藏特调", "needShake": true, "needGarnish": true },
+    { "id": "amber_dusk", "name": "琥珀黄昏", "layers": ["amber", "rose", "ice"], "price": 136, "tag": "微苦回甘", "needShake": true, "needGarnish": false },
+    { "id": "crystal_mint", "name": "碎冰翡翠", "layers": ["ice", "mint", "amber"], "price": 142, "tag": "解腻爽口", "needShake": true, "needGarnish": true },
+    { "id": "violet_pulse", "name": "紫电脉动", "layers": ["violet", "rose", "ice"], "price": 166, "tag": "隐藏特调", "needShake": true, "needGarnish": false },
+    { "id": "neon_tonic", "name": "霓虹汤力", "layers": ["cyan", "amber", "mint"], "price": 152, "tag": "层次丰富", "needShake": true, "needGarnish": true },
+    { "id": "dream_core", "name": "微醺梦核", "layers": ["rose", "cyan", "violet"], "price": 198, "tag": "传说隐藏", "needShake": true, "needGarnish": true }
+  ],
+  "guests": [
+    { "name": "加班程序员·阿凯", "mood": "来一杯蓝柑+玫瑰+琥珀的赛博日出！", "recipeId": "cyber_sunrise", "showFormula": true, "patience": 38 },
+    { "name": "夜班DJ·露娜", "mood": "想要冰爽薄荷配蓝柑，记得切一片柠檬！", "recipeId": "neon_mojito", "showFormula": true, "patience": 36 },
+    { "name": "神秘画家·林", "mood": "给我调一杯「紫罗兰+蓝柑+玫瑰」的星云感，要柠檬香", "recipeId": "galaxy_mist", "showFormula": false, "patience": 34 },
+    { "name": "赛车手·阿泽", "mood": "来点辛甜气泡：琥珀姜汁配翡翠薄荷加碎冰，切柠檬！", "recipeId": "electric_ginger", "showFormula": false, "patience": 32 },
+    { "name": "午夜美食家·苏", "mood": "压轴特调：玫瑰打底、蓝柑居中、紫罗兰封顶加柠檬！", "recipeId": "dream_core", "showFormula": false, "patience": 30 }
+  ]
+}
