@@ -51,6 +51,7 @@ export const game = {
   feedStreak: 0,
   perfectCount: 0,
   showPredictLine: true,
+  hasCompletedFirstLaunch: false,
   activeSkin: 'silver',
   unlockedSkins: ['silver'],
   activeTrail: 'stream',
@@ -356,8 +357,8 @@ export function drawPlanet(ctx, p, time = 0) {
   }
 }
 
-// 绘制母星轨道与「环形脉冲绿光弹射窗口」（缓慢放大收缩脉动，视觉醒目）
-export function drawGreenWindow(ctx, cx, cy, orbitR, sweetAngle, time = 0, inWindow = false, flash = 0) {
+// 绘制母星轨道与「环形脉冲绿光弹射窗口」（缓慢放大收缩脉动，支持新手大窗口缩放）
+export function drawGreenWindow(ctx, cx, cy, orbitR, sweetAngle, time = 0, inWindow = false, flash = 0, windowScale = 1.0) {
   // 轨道基础淡环
   ctx.save();
   ctx.setLineDash([7, 8]);
@@ -368,10 +369,10 @@ export function drawGreenWindow(ctx, cx, cy, orbitR, sweetAngle, time = 0, inWin
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // 轨道上的绿光最佳弧段
-  const arcHalf = PERFECT_WINDOW_RAD;
-  ctx.strokeStyle = inWindow ? '#4ade80' : 'rgba(52, 211, 153, 0.78)';
-  ctx.lineWidth = inWindow ? 8 : 6;
+  // 轨道上的绿光最佳弧段（第一关【启明星港】按 windowScale 放大，提高新手容错）
+  const arcHalf = PERFECT_WINDOW_RAD * windowScale;
+  ctx.strokeStyle = inWindow ? '#4ade80' : 'rgba(52, 211, 153, 0.80)';
+  ctx.lineWidth = inWindow ? 9 : 7;
   ctx.lineCap = 'round';
   ctx.beginPath();
   ctx.arc(cx, cy, orbitR, sweetAngle - arcHalf, sweetAngle + arcHalf);
@@ -381,8 +382,8 @@ export function drawGreenWindow(ctx, cx, cy, orbitR, sweetAngle, time = 0, inWin
   const wx = cx + Math.cos(sweetAngle) * orbitR;
   const wy = cy + Math.sin(sweetAngle) * orbitR;
   const pulse = 0.5 + 0.5 * Math.sin(time * 3.8);
-  const outerR = 20 + pulse * 14 + flash * 26;
-  const innerR = 13 + pulse * 4;
+  const outerR = (20 + pulse * 14) * (0.9 + (windowScale - 1) * 0.25) + flash * 26;
+  const innerR = (13 + pulse * 4) * (0.92 + (windowScale - 1) * 0.18);
 
   // 外层脉冲光晕
   ctx.fillStyle = 'rgba(52, 211, 153, ' + (0.14 + pulse * 0.14 + flash * 0.28).toFixed(2) + ')';
@@ -417,6 +418,41 @@ export function drawGreenWindow(ctx, cx, cy, orbitR, sweetAngle, time = 0, inWin
     ctx.arc(wx, wy, 22 + (1 - flash) * 86, 0, Math.PI * 2);
     ctx.stroke();
   }
+  ctx.restore();
+}
+
+// 新手引导：一闪而过的点击提示光圈（仅在首次进入信息流自动演示时展示，首次成功弹射后永久隐藏）
+export function drawTapHintRing(ctx, x, y, progress) {
+  if (progress <= 0 || progress >= 1) return;
+  const fade = progress < 0.25 ? progress / 0.25 : 1 - (progress - 0.25) / 0.75;
+  const ringR = 16 + progress * 44;
+  ctx.save();
+  ctx.translate(x, y);
+
+  // 扩散点击涟漪圈
+  ctx.strokeStyle = 'rgba(134, 239, 172, ' + (fade * 0.92).toFixed(2) + ')';
+  ctx.lineWidth = 3.5 * fade + 1;
+  ctx.beginPath();
+  ctx.arc(0, 0, ringR, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // 第二层淡光环
+  ctx.strokeStyle = 'rgba(224, 242, 254, ' + (fade * 0.65).toFixed(2) + ')';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(0, 0, ringR * 0.66, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // 模拟指尖按压圆点
+  const pressScale = progress < 0.3 ? 0.85 : 1;
+  ctx.fillStyle = 'rgba(248, 250, 252, ' + (fade * 0.88).toFixed(2) + ')';
+  ctx.beginPath();
+  ctx.arc(0, 0, 12 * pressScale, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = 'rgba(74, 222, 128, ' + (fade * 0.95).toFixed(2) + ')';
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
   ctx.restore();
 }
 
@@ -922,15 +958,15 @@ export function solveSweetSpotAngle(homePlanet, orbitR, launchSpeed, dir, env) {
   return { sweetAngle: bestAngle, bestPreview };
 }
 
-// 根据当前轨道角与最佳绿光角，判定三档时机（完美 / 普通 / 过早 / 过晚）
-export function evaluateLaunchTiming(currentAngle, sweetAngle, dir) {
+// 根据当前轨道角与最佳绿光角，判定三档时机（完美 / 普通 / 过早 / 过晚），支持第一关放大容错窗口
+export function evaluateLaunchTiming(currentAngle, sweetAngle, dir, windowScale = 1.0) {
   // signed > 0 表示飞船已越过绿光中心（过晚）；signed < 0 表示未到绿光中心（过早）
   const signed = normalizeAngleDiff(currentAngle, sweetAngle) * dir;
   const abs = Math.abs(signed);
-  if (abs <= PERFECT_WINDOW_RAD) {
+  if (abs <= PERFECT_WINDOW_RAD * windowScale) {
     return { grade: 'perfect', timingHint: '引力弹弓！', signed };
   }
-  if (abs <= NORMAL_WINDOW_RAD) {
+  if (abs <= NORMAL_WINDOW_RAD * Math.max(1.0, (windowScale + 1) * 0.5)) {
     return { grade: 'normal', timingHint: '普通弹射', signed };
   }
   return {

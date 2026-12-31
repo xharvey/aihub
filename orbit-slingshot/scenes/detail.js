@@ -108,6 +108,11 @@ export function createScene() {
     return systemList[idx];
   }
 
+  function currentWindowScale() {
+    // 第一关【启明星港】放大绿光时间窗口，提升新手容错
+    return env?.sys?.id === 'sys-01' ? 1.65 : 1.0;
+  }
+
   function showPopup(text, color, dur = 1.15) {
     popupText = text;
     popupColor = color;
@@ -128,23 +133,25 @@ export function createScene() {
     const btnGap = 8;
 
     // 右侧圆角半透科技风按钮组（全在顶部安全区，右下角彻底留空避让宿主声音键）
-    const nextW = landscape ? 104 : 88;
-    const resetW = landscape ? 92 : 88;
-    const hangarW = landscape ? 124 : 96;
-    const predictW = landscape ? 116 : 92;
+    const nextW = landscape ? 98 : 88;
+    const resetW = landscape ? 88 : 88;
+    const levelsW = landscape ? 92 : 88;
+    const hangarW = landscape ? 116 : 92;
+    const predictW = landscape ? 108 : 88;
 
     const nextBtn = { left: box.right - padX - nextW, top: hudY, width: nextW, height: hudH };
     const resetBtn = { left: nextBtn.left - btnGap - resetW, top: hudY, width: resetW, height: hudH };
-    const hangarBtn = { left: resetBtn.left - btnGap - hangarW, top: hudY, width: hangarW, height: hudH };
+    const levelsBtn = { left: resetBtn.left - btnGap - levelsW, top: hudY, width: levelsW, height: hudH };
+    const hangarBtn = { left: levelsBtn.left - btnGap - hangarW, top: hudY, width: hangarW, height: hudH };
     const predictBtn = { left: hangarBtn.left - btnGap - predictW, top: hudY, width: predictW, height: hudH };
 
-    const leftAvail = Math.max(200, predictBtn.left - (box.left + padX) - btnGap);
-    const infoW = landscape ? Math.min(390, Math.floor(leftAvail * 0.50)) : leftAvail;
+    const leftAvail = Math.max(180, predictBtn.left - (box.left + padX) - btnGap);
+    const infoW = landscape ? Math.min(350, Math.floor(leftAvail * 0.50)) : leftAvail;
     const infoPill = { left: box.left + padX, top: hudY, width: infoW, height: hudH };
 
     const teleLeft = infoPill.left + infoPill.width + btnGap;
     const teleW = predictBtn.left - btnGap - teleLeft;
-    const telemetryPill = landscape && teleW >= 170
+    const telemetryPill = landscape && teleW >= 160
       ? { left: teleLeft, top: hudY, width: teleW, height: hudH }
       : null;
 
@@ -203,6 +210,28 @@ export function createScene() {
       });
     }
 
+    // 4×3 关卡列表卡片网格（横屏星图全部关卡直选）
+    const levelCards = [];
+    const lCols = 4;
+    const lRows = 3;
+    const lGapX = 14;
+    const lGapY = 12;
+    const lCardW = Math.floor((arena.width - lGapX * (lCols - 1) - 16) / lCols);
+    const lCardH = Math.min(108, Math.floor((arena.height - 32 - lGapY * (lRows - 1)) / lRows));
+    const lStartX = arena.left + 8;
+    const lStartY = arena.top + 16;
+    for (let i = 0; i < Math.max(12, systemList.length); i++) {
+      const col = i % lCols;
+      const row = Math.floor(i / lCols);
+      levelCards.push({
+        index: i,
+        left: lStartX + col * (lCardW + lGapX),
+        top: lStartY + row * (lCardH + lGapY),
+        width: lCardW,
+        height: lCardH,
+      });
+    }
+
     return {
       box,
       bw,
@@ -213,6 +242,7 @@ export function createScene() {
       telemetryPill,
       predictBtn,
       hangarBtn,
+      levelsBtn,
       resetBtn,
       nextBtn,
       arena,
@@ -223,6 +253,7 @@ export function createScene() {
       hangarCloseBtn,
       skinCards,
       trailCards,
+      levelCards,
       codexRect: {
         left: arena.left + leftColW + 24,
         top: arena.top + 42,
@@ -416,16 +447,21 @@ export function createScene() {
       flightGrade = pred.willDock ? 'perfect' : 'normal';
       launchTimingHint = pred.willDock ? '引力弹弓！' : '普通弹射';
     } else {
-      const timing = evaluateLaunchTiming(orbitAngle, sweetAngle, 1);
+      const winScale = currentWindowScale();
+      const timing = evaluateLaunchTiming(orbitAngle, sweetAngle, 1, winScale);
       flightGrade = timing.grade;
       launchTimingHint = timing.timingHint;
       let fireAngle = orbitAngle;
       if (timing.grade === 'perfect') {
-        fireAngle = orbitAngle + normalizeAngleDiff(sweetAngle, orbitAngle) * 0.45;
+        fireAngle = orbitAngle + normalizeAngleDiff(sweetAngle, orbitAngle) * 0.52;
       }
       sx = env.launch.x + Math.cos(fireAngle) * env.launch.orbitR;
       sy = env.launch.y + Math.sin(fireAngle) * env.launch.orbitR;
       ang = fireAngle + Math.PI / 2;
+    }
+
+    if (flightGrade === 'perfect' || flightGrade === 'normal') {
+      app.store.markFirstLaunchCompleted();
     }
 
     probe.x = sx;
@@ -538,7 +574,7 @@ export function createScene() {
         return true;
       }
 
-      if (viewMode === 'hangar') return true;
+      if (viewMode === 'hangar' || viewMode === 'levels') return true;
 
       if (levelState === 'aim' && aimMode === 'orbit') {
         orbitAngle += 1.08 * dt;
@@ -664,6 +700,24 @@ export function createScene() {
       if (type === 'pointerdown') {
         if (!inRect(p, { left: ld.box.left, top: ld.box.top, width: ld.bw, height: ld.bh })) return;
 
+        // 关卡列表整页画布交互
+        if (viewMode === 'levels') {
+          if (inRect(p, ld.hangarCloseBtn)) {
+            activePointer = { id: e.pointerId, mode: 'btn', target: 'close-levels' };
+            return;
+          }
+          for (const lc of ld.levelCards) {
+            if (lc.index < systemList.length && inRect(p, lc)) {
+              viewMode = 'play';
+              loadLevel(lc.index);
+              app.audio.playSfx('launch', 0.36);
+              app.vibrate();
+              return;
+            }
+          }
+          return;
+        }
+
         // 图鉴 / 涂装画布视图交互
         if (viewMode === 'hangar') {
           if (inRect(p, ld.hangarCloseBtn)) {
@@ -714,6 +768,10 @@ export function createScene() {
         }
         if (inRect(p, ld.hangarBtn)) {
           activePointer = { id: e.pointerId, mode: 'btn', target: 'hangar' };
+          return;
+        }
+        if (inRect(p, ld.levelsBtn)) {
+          activePointer = { id: e.pointerId, mode: 'btn', target: 'levels' };
           return;
         }
         if (inRect(p, ld.resetBtn)) {
@@ -792,7 +850,11 @@ export function createScene() {
         if (activePointer.mode === 'btn') {
           const t = activePointer.target;
           activePointer = null;
-          if (t === 'close-hangar' && inRect(p, ld.hangarCloseBtn)) {
+          if (t === 'close-levels' && inRect(p, ld.hangarCloseBtn)) {
+            viewMode = 'play';
+          } else if (t === 'levels' && inRect(p, ld.levelsBtn)) {
+            viewMode = 'levels';
+          } else if (t === 'close-hangar' && inRect(p, ld.hangarCloseBtn)) {
             viewMode = 'play';
           } else if (t === 'hangar' && inRect(p, ld.hangarBtn)) {
             viewMode = 'hangar';
@@ -857,6 +919,12 @@ export function createScene() {
       app.applyDesignTransform(ctx);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
+
+      // 关卡列表整页画布
+      if (viewMode === 'levels') {
+        renderLevelList(ctx, ld, font);
+        return;
+      }
 
       // 图鉴 / 涂装 / 成就整页画布
       if (viewMode === 'hangar') {
@@ -937,9 +1005,10 @@ export function createScene() {
         }
       }
 
-      // 顶部 4 个圆角半透科技风按钮（明确区分普通按钮与主操作按钮）
+      // 顶部 5 个圆角半透科技风按钮（明确区分普通按钮与主操作按钮）
       drawHudButton(ctx, ld.predictBtn, game.showPredictLine ? '预判:开' : '预判:关', game.showPredictLine ? '#7dd3fc' : '#94a3b8', false, font);
       drawHudButton(ctx, ld.hangarBtn, '涂装/图鉴', '#fde047', false, font);
+      drawHudButton(ctx, ld.levelsBtn, '关卡', '#bae6fd', false, font);
       drawHudButton(ctx, ld.resetBtn, '重置', '#bae6fd', false, font);
       drawHudButton(ctx, ld.nextBtn, '下一关', '#ffffff', true, font);
 
@@ -954,9 +1023,10 @@ export function createScene() {
       for (let i = 0; i < env.wormholes.length; i++) drawWormholePair(ctx, env.wormholes[i], bgTime);
       for (let i = 0; i < env.asteroids.length; i++) drawAsteroid(ctx, env.asteroids[i], bgTime);
 
-      // 发射母星与绿光窗口
-      const inGreen = levelState === 'aim' && aimMode === 'orbit' && Math.abs(normalizeAngleDiff(orbitAngle, sweetAngle)) <= PERFECT_WINDOW_RAD;
-      drawGreenWindow(ctx, env.launch.x, env.launch.y, env.launch.orbitR, sweetAngle, bgTime, inGreen, greenFlash);
+      // 发射母星与绿光窗口（第一关【启明星港】窗口放大容错）
+      const winScale = currentWindowScale();
+      const inGreen = levelState === 'aim' && aimMode === 'orbit' && Math.abs(normalizeAngleDiff(orbitAngle, sweetAngle)) <= PERFECT_WINDOW_RAD * winScale;
+      drawGreenWindow(ctx, env.launch.x, env.launch.y, env.launch.orbitR, sweetAngle, bgTime, inGreen, greenFlash, winScale);
       drawPlanet(ctx, env.homePlanet, bgTime);
 
       // 预判虚线
@@ -1308,5 +1378,58 @@ export function createScene() {
       fontFamily: font,
       maxLines: 2,
     });
+  }
+
+  function renderLevelList(ctx, ld, font) {
+    ctx.fillStyle = '#f1f5f9';
+    app.drawFittedText(
+      ctx,
+      `完整星图关卡 · 总星数 ★${totalStarsEarned()}/${systemList.length * 3} · 通关 ${game.clearedCount}/${systemList.length}`,
+      ld.box.left + (ld.bw - 170) / 2,
+      ld.box.top + 46,
+      ld.bw - 190,
+      40,
+      { fontSize: 27, minFontSize: 18, fontWeight: '700', fontFamily: font },
+    );
+    drawHudButton(ctx, ld.hangarCloseBtn, '返回星图', '#ffffff', true, font);
+
+    for (let i = 0; i < ld.levelCards.length; i++) {
+      const lc = ld.levelCards[i];
+      const sys = systemList[lc.index];
+      if (!sys) continue;
+      const isCur = lc.index === game.currentLevelIndex;
+      const stars = game.levelStars[sys.id] || 0;
+      const starStr = '★'.repeat(stars) + '☆'.repeat(3 - stars);
+
+      ctx.fillStyle = isCur ? 'rgba(14, 116, 164, 0.56)' : 'rgba(13, 27, 51, 0.72)';
+      roundRect(ctx, lc.left, lc.top, lc.width, lc.height, 18);
+      ctx.fill();
+      ctx.strokeStyle = isCur ? '#4ade80' : stars > 0 ? 'rgba(125, 211, 252, 0.52)' : 'rgba(125, 211, 252, 0.24)';
+      ctx.lineWidth = isCur ? 2.6 : 1.5;
+      ctx.stroke();
+
+      const num = String(lc.index + 1).padStart(2, '0');
+      ctx.fillStyle = '#f1f5f9';
+      app.drawFittedText(ctx, `${num} ${sys.name}`, lc.left + lc.width / 2, lc.top + lc.height * 0.30, lc.width - 16, 30, {
+        fontSize: 22,
+        minFontSize: 15,
+        fontWeight: '700',
+        fontFamily: font,
+      });
+
+      ctx.fillStyle = '#93c5fd';
+      app.drawFittedText(ctx, sys.subtitle || sys.sector || '', lc.left + lc.width / 2, lc.top + lc.height * 0.58, lc.width - 16, 22, {
+        fontSize: 16,
+        minFontSize: 12,
+        fontFamily: font,
+      });
+
+      ctx.fillStyle = stars > 0 ? '#fde047' : '#64748b';
+      app.drawFittedText(ctx, starStr, lc.left + lc.width / 2, lc.top + lc.height * 0.82, lc.width - 16, 22, {
+        fontSize: 19,
+        minFontSize: 14,
+        fontFamily: font,
+      });
+    }
   }
 }

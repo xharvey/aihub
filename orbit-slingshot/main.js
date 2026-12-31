@@ -133,6 +133,7 @@ const cloud = createCloudProgress(
     perfectCount: game.perfectCount,
     levelStars: game.levelStars,
     showPredictLine: game.showPredictLine,
+    hasCompletedFirstLaunch: game.hasCompletedFirstLaunch,
     activeSkin: game.activeSkin,
     unlockedSkins: game.unlockedSkins,
     activeTrail: game.activeTrail,
@@ -156,6 +157,9 @@ const cloud = createCloudProgress(
     }
     if (typeof record.showPredictLine === 'boolean') {
       game.showPredictLine = record.showPredictLine;
+    }
+    if (record.hasCompletedFirstLaunch === true) {
+      game.hasCompletedFirstLaunch = true;
     }
     if (Array.isArray(record.unlockedSkins)) {
       for (const id of record.unlockedSkins) {
@@ -244,6 +248,12 @@ const store = {
     game.showPredictLine = !game.showPredictLine;
     cloud.changed();
     return game.showPredictLine;
+  },
+  markFirstLaunchCompleted() {
+    if (!game.hasCompletedFirstLaunch) {
+      game.hasCompletedFirstLaunch = true;
+      cloud.changed();
+    }
   },
   selectOrUnlockSkin(skinId) {
     const skin = SHIP_SKINS.find((s) => s.id === skinId);
