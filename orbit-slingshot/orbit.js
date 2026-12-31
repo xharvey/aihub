@@ -1,4 +1,4 @@
-// 星轨弹射：引力逃逸 — Feed 与详情页共享状态、轨道物理引擎与 Canvas 2D 太空渲染模块。
+// 星轨弹射：引力逃逸 — Feed 与详情页共享状态、轨道物理引擎、绿光窗口求解、成长图鉴与扁平简约太空渲染。
 // 严格兼容 Canvas 2D 宿主边界：禁用 ctx.clip()、禁用逐帧 createLinearGradient、禁用高级混合模式。
 
 export const GRAVITY_G = 32000000;
@@ -6,16 +6,68 @@ export const PROBE_RADIUS = 12;
 export const MIN_LAUNCH_SPEED = 240;
 export const MAX_LAUNCH_SPEED = 760;
 export const BOOST_ACCEL = 420;
+export const SHARE_CAPTION = '这波引力弹弓太丝滑｜星轨弹射';
+
+// 三档弹射判定角度阈值（弧度）
+export const PERFECT_WINDOW_RAD = 0.25; // ±14.3°：绿光窗口内完美切线
+export const NORMAL_WINDOW_RAD = 0.58;  // ±33.2°：普通弹射，超出则偏早/偏晚
+
+export const SHIP_SKINS = [
+  { id: 'silver',  name: '银翼探针', cost: 0,   body: '#f1f5f9', rim: '#38bdf8', cockpit: '#22d3ee', flame: '#38bdf8', glow: 'rgba(56, 189, 248, 0.26)' },
+  { id: 'emerald', name: '翡翠彗星', cost: 80,  body: '#ecfdf5', rim: '#34d399', cockpit: '#10b981', flame: '#34d399', glow: 'rgba(52, 211, 153, 0.28)' },
+  { id: 'solar',   name: '日珥金箭', cost: 180, body: '#fffbeb', rim: '#f59e0b', cockpit: '#fbbf24', flame: '#fbbf24', glow: 'rgba(251, 191, 36, 0.28)' },
+  { id: 'aurora',  name: '极光星梭', cost: 320, body: '#f5f3ff', rim: '#a78bfa', cockpit: '#38bdf8', flame: '#c084fc', glow: 'rgba(167, 139, 250, 0.28)' },
+];
+
+export const TRAIL_STYLES = [
+  { id: 'stream',  name: '流光标准', cost: 0,   perfectColor: '#38bdf8', normalColor: '#94a3b8' },
+  { id: 'sparkle', name: '星芒粒子', cost: 100, perfectColor: '#34d399', normalColor: '#a5f3fc' },
+  { id: 'quantum', name: '量子光带', cost: 220, perfectColor: '#a78bfa', normalColor: '#c4b5fd' },
+];
+
+export const PLANET_CODEX = [
+  { id: 'blue_rock',     name: '蓝岩母星', color: '#4f8fd6', glow: '#93c5fd', ring: false, fact: '富含硅酸盐与冰层，是探测器的理想切线起飞轨道。' },
+  { id: 'gold_ring',     name: '金环气态星', color: '#d99b43', glow: '#f3cf8a', ring: true, fact: '由氢氦与冰尘环构成，强大引力能大幅弯折飞船航线。' },
+  { id: 'emerald_world', name: '翡翠行星', color: '#2ea885', glow: '#86efac', ring: false, fact: '浓密甲烷云层折射出青绿色，常伴随外围碎石带。' },
+  { id: 'violet_giant',  name: '紫晶巨星', color: '#8b6fd6', glow: '#c4b5fd', ring: true, fact: '超高自转速度形成绚丽大气带，引力弹弓增益极强。' },
+  { id: 'crimson_pulse', name: '脉冲赤星', color: '#d65a6f', glow: '#fda4af', ring: false, fact: '双星系统中引力叠加，中缝存在高速拉格朗日通道。' },
+  { id: 'singularity',   name: '奇点黑洞', color: '#e05263', glow: '#f59e6b', ring: false, fact: '吸积盘外缘时空剧烈弯曲，掠过可获极限弹弓加速。' },
+];
+
+export const ACHIEVEMENTS = [
+  { id: 'first_perfect', name: '初试引力弹弓', desc: '完成首次完美切线弹射' },
+  { id: 'all_stars',     name: '满星收藏家',   desc: '单关集齐全部 3 颗星星' },
+  { id: 'zero_miss',     name: '零失误航手',   desc: '零失误通关任意星系' },
+  { id: 'five_docks',    name: '星区开拓者',   desc: '累计成功停靠 5 次' },
+];
 
 export const game = {
   totalStardust: 0,
+  bestRunScore: 0,
   clearedCount: 0,
   levelStars: {}, // { [systemId]: 1 | 2 | 3 }
   currentLevelIndex: 0,
-  feedDockedCount: 0,
+  dockCount: 0,
   feedStreak: 0,
+  perfectCount: 0,
+  showPredictLine: true,
+  activeSkin: 'silver',
+  unlockedSkins: ['silver'],
+  activeTrail: 'stream',
+  unlockedTrails: ['stream'],
+  unlockedCodex: ['blue_rock'],
+  achievements: [],
+  lastHighlight: null, // { points: [{x,y,grade}], planets, station, stars, score, grade, systemName }
   particles: [],
 };
+
+export function getActiveSkin() {
+  return SHIP_SKINS.find((s) => s.id === game.activeSkin) || SHIP_SKINS[0];
+}
+
+export function getActiveTrail() {
+  return TRAIL_STYLES.find((t) => t.id === game.activeTrail) || TRAIL_STYLES[0];
+}
 
 export function totalStarsEarned() {
   let sum = 0;
@@ -35,24 +87,29 @@ export function recalcClearedCount() {
   return count;
 }
 
-// 预生成的深空星场（确定性分布，零运行期分配）
+export function unlockUnique(list, id) {
+  if (!id || list.includes(id)) return false;
+  list.push(id);
+  return true;
+}
+
+// 稀疏柔和的深空星点（严格控制在 48 颗，缓慢微弱漂移，画面干净不杂乱）
 const BG_STARS = [];
 (function seedStars() {
-  let s = 133791;
+  let s = 202607;
   const rand = () => {
     s = (s * 16807) % 2147483647;
     return (s - 1) / 2147483646;
   };
-  const palette = ['#ffffff', '#e0f2fe', '#bae6fd', '#fde68a', '#e9d5ff'];
-  for (let i = 0; i < 96; i++) {
+  for (let i = 0; i < 48; i++) {
     BG_STARS.push({
       u: rand(),
       v: rand(),
-      r: 0.9 + rand() * 2.1,
+      r: 0.9 + rand() * 1.6,
       phase: rand() * Math.PI * 2,
-      speed: 1.2 + rand() * 2.6,
-      color: palette[i % palette.length],
-      sparkle: i % 11 === 0,
+      speed: 0.7 + rand() * 1.4,
+      drift: 0.002 + rand() * 0.004,
+      bright: i % 9 === 0,
     });
   }
 })();
@@ -68,42 +125,49 @@ export function roundRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-export function spawnParticles(x, y, color, count = 14, speedMin = 60, speedMax = 210) {
-  for (let i = 0; i < count; i++) {
-    const ang = (Math.PI * 2 * i) / Math.max(1, count) + (Math.random() - 0.5) * 0.55;
+export function normalizeAngleDiff(a, b) {
+  let d = a - b;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return d;
+}
+
+// 粒子数量严格克制（上限 38 颗），保证网页与手机端流畅不卡顿
+export function spawnParticles(x, y, color, count = 10, speedMin = 50, speedMax = 165) {
+  const n = Math.min(count, 16);
+  for (let i = 0; i < n; i++) {
+    const ang = (Math.PI * 2 * i) / Math.max(1, n) + (Math.random() - 0.5) * 0.5;
     const spd = speedMin + Math.random() * (speedMax - speedMin);
     game.particles.push({
       x,
       y,
       vx: Math.cos(ang) * spd,
       vy: Math.sin(ang) * spd,
-      r: 2.5 + Math.random() * 4.5,
+      r: 2.0 + Math.random() * 3.2,
       color,
       t: 0,
-      dur: 0.42 + Math.random() * 0.38,
+      dur: 0.36 + Math.random() * 0.28,
     });
   }
-  if (game.particles.length > 90) {
-    game.particles.splice(0, game.particles.length - 90);
+  if (game.particles.length > 38) {
+    game.particles.splice(0, game.particles.length - 38);
   }
 }
 
-export function spawnThrusterParticle(x, y, angle, color = '#7ef9ff') {
-  const back = angle + Math.PI + (Math.random() - 0.5) * 0.45;
-  const spd = 90 + Math.random() * 110;
+export function spawnThrusterParticle(x, y, angle, color = '#38bdf8') {
+  if (game.particles.length > 34) return;
+  const back = angle + Math.PI + (Math.random() - 0.5) * 0.4;
+  const spd = 70 + Math.random() * 85;
   game.particles.push({
     x,
     y,
     vx: Math.cos(back) * spd,
     vy: Math.sin(back) * spd,
-    r: 2.2 + Math.random() * 3.2,
+    r: 1.8 + Math.random() * 2.4,
     color,
     t: 0,
-    dur: 0.24 + Math.random() * 0.16,
+    dur: 0.20 + Math.random() * 0.14,
   });
-  if (game.particles.length > 90) {
-    game.particles.splice(0, game.particles.length - 90);
-  }
 }
 
 export function updateParticles(dt) {
@@ -112,8 +176,8 @@ export function updateParticles(dt) {
     p.t += dt;
     p.x += p.vx * dt;
     p.y += p.vy * dt;
-    p.vx *= Math.pow(0.25, dt);
-    p.vy *= Math.pow(0.25, dt);
+    p.vx *= Math.pow(0.28, dt);
+    p.vy *= Math.pow(0.28, dt);
     if (p.t >= p.dur) game.particles.splice(i, 1);
   }
 }
@@ -122,203 +186,157 @@ export function drawParticles(ctx) {
   for (let i = 0; i < game.particles.length; i++) {
     const p = game.particles[i];
     const alpha = Math.max(0, 1 - p.t / p.dur);
-    ctx.globalAlpha = alpha;
+    ctx.globalAlpha = alpha * 0.85;
     ctx.fillStyle = p.color;
     ctx.beginPath();
-    ctx.arc(p.x, p.y, p.r * (0.4 + 0.6 * alpha), 0, Math.PI * 2);
+    ctx.arc(p.x, p.y, p.r * (0.45 + 0.55 * alpha), 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.globalAlpha = 1;
 }
 
-// 绘制深空星云与星空背景（无逐帧渐变，100% 铺满视口）
+// 绘制扁平简约低饱和度藏青星空背景（稀疏柔和白星缓慢流动，干净透气）
 export function drawSpaceBackground(ctx, cw, ch, phase = 0, staticMode = false) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  const bands = ['#040612', '#070b1f', '#0a102c', '#0e1538', '#080c22', '#040612'];
+  const bands = ['#091223', '#0b162b', '#0e1b33', '#11213d', '#0c182e', '#091223'];
   const step = Math.ceil(ch / bands.length);
   for (let i = 0; i < bands.length; i++) {
     ctx.fillStyle = bands[i];
     ctx.fillRect(0, i * step, cw, step + 1);
   }
 
-  // 星云光晕（多层半透明圆形叠加）
+  // 极淡柔和深蓝星云薄雾（低饱和度，绝不杂乱）
   const baseDim = Math.max(cw, ch);
-  const nebulae = [
-    { u: 0.18, v: 0.24, r: 0.30, c: 'rgba(56, 189, 248, 0.08)' },
-    { u: 0.22, v: 0.28, r: 0.18, c: 'rgba(14, 165, 233, 0.07)' },
-    { u: 0.78, v: 0.34, r: 0.28, c: 'rgba(139, 92, 246, 0.09)' },
-    { u: 0.80, v: 0.38, r: 0.15, c: 'rgba(232, 121, 249, 0.06)' },
-    { u: 0.50, v: 0.72, r: 0.32, c: 'rgba(245, 158, 11, 0.055)' },
-    { u: 0.62, v: 0.66, r: 0.20, c: 'rgba(16, 185, 129, 0.05)' },
-  ];
-  for (let i = 0; i < nebulae.length; i++) {
-    const n = nebulae[i];
-    const wobble = staticMode ? 0 : Math.sin(phase * 0.4 + i * 1.7) * baseDim * 0.012;
-    ctx.fillStyle = n.c;
-    ctx.beginPath();
-    ctx.arc(cw * n.u + wobble, ch * n.v - wobble * 0.6, baseDim * n.r, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // 极淡星图坐标经纬网格
-  ctx.strokeStyle = 'rgba(56, 189, 248, 0.045)';
-  ctx.lineWidth = 1;
-  const grid = Math.max(56, Math.round(Math.min(cw, ch) / 9));
+  ctx.fillStyle = 'rgba(56, 128, 198, 0.055)';
   ctx.beginPath();
-  for (let x = grid; x < cw; x += grid) {
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, ch);
-  }
-  for (let y = grid; y < ch; y += grid) {
-    ctx.moveTo(0, y);
-    ctx.lineTo(cw, y);
-  }
-  ctx.stroke();
+  ctx.arc(cw * 0.24, ch * 0.28, baseDim * 0.28, 0, Math.PI * 2);
+  ctx.fill();
 
-  // 闪烁星点
-  const scaleStar = Math.max(0.85, Math.min(1.6, Math.min(cw, ch) / 680));
+  ctx.fillStyle = 'rgba(72, 110, 178, 0.048)';
+  ctx.beginPath();
+  ctx.arc(cw * 0.78, ch * 0.66, baseDim * 0.30, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 稀疏柔和白星（缓慢微弱流动）
+  const scaleStar = Math.max(0.85, Math.min(1.4, Math.min(cw, ch) / 720));
   for (let i = 0; i < BG_STARS.length; i++) {
     const st = BG_STARS[i];
-    const sx = st.u * cw;
+    const u = staticMode ? st.u : (st.u + phase * st.drift) % 1;
+    const sx = u * cw;
     const sy = st.v * ch;
-    const tw = staticMode ? 0.8 : 0.48 + 0.52 * Math.sin(phase * st.speed + st.phase);
+    const tw = staticMode ? 0.55 : 0.32 + 0.42 * (0.5 + 0.5 * Math.sin(phase * st.speed + st.phase));
     ctx.globalAlpha = tw;
-    ctx.fillStyle = st.color;
+    ctx.fillStyle = st.bright ? '#e2f1ff' : '#cbd5e1';
     const rad = st.r * scaleStar;
     ctx.beginPath();
     ctx.arc(sx, sy, rad, 0, Math.PI * 2);
     ctx.fill();
-    if (st.sparkle) {
-      ctx.strokeStyle = st.color;
-      ctx.lineWidth = 1.2;
-      const arm = rad * 3.1;
-      ctx.beginPath();
-      ctx.moveTo(sx - arm, sy);
-      ctx.lineTo(sx + arm, sy);
-      ctx.moveTo(sx, sy - arm);
-      ctx.lineTo(sx, sy + arm);
-      ctx.stroke();
-    }
   }
   ctx.globalAlpha = 1;
 }
 
-// 绘制引力行星或黑洞
+// 绘制扁平简约卡通行星（带淡半透明引力范围圈，线条干净）
 export function drawPlanet(ctx, p, time = 0) {
   const { x, y, r, kind, color, glow, ring } = p;
 
-  // 引力场视觉波纹圈
-  const fieldR1 = r * 2.15;
-  const fieldR2 = r * 3.15;
-  ctx.save();
-  ctx.setLineDash([8, 10]);
-  ctx.strokeStyle = kind === 'blackhole' ? 'rgba(255, 77, 109, 0.24)' : 'rgba(126, 249, 255, 0.14)';
-  ctx.lineWidth = 1.6;
+  // 干净的半透明淡色引力圈（单层柔和淡填充 + 清晰细圆环）
+  const fieldR = r * 2.35;
+  ctx.fillStyle = kind === 'blackhole' ? 'rgba(224, 82, 99, 0.05)' : 'rgba(148, 197, 255, 0.045)';
   ctx.beginPath();
-  ctx.arc(x, y, fieldR1, 0, Math.PI * 2);
-  ctx.stroke();
+  ctx.arc(x, y, fieldR, 0, Math.PI * 2);
+  ctx.fill();
 
-  ctx.strokeStyle = kind === 'blackhole' ? 'rgba(251, 146, 60, 0.14)' : 'rgba(126, 249, 255, 0.08)';
+  ctx.strokeStyle = kind === 'blackhole' ? 'rgba(245, 158, 107, 0.22)' : 'rgba(148, 197, 255, 0.16)';
+  ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.arc(x, y, fieldR2, 0, Math.PI * 2);
+  ctx.arc(x, y, fieldR, 0, Math.PI * 2);
   ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.restore();
 
   if (kind === 'blackhole') {
-    const pulse = 1 + 0.06 * Math.sin(time * 4.2);
-    // 吸积盘多层辉光
-    ctx.fillStyle = 'rgba(255, 77, 109, 0.16)';
+    const pulse = 1 + 0.04 * Math.sin(time * 3.4);
+    ctx.fillStyle = 'rgba(245, 158, 107, 0.14)';
     ctx.beginPath();
-    ctx.arc(x, y, r * 1.95 * pulse, 0, Math.PI * 2);
+    ctx.arc(x, y, r * 1.48 * pulse, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = 'rgba(251, 146, 60, 0.24)';
-    ctx.beginPath();
-    ctx.arc(x, y, r * 1.42 * pulse, 0, Math.PI * 2);
-    ctx.fill();
-
-    // 倾斜旋转吸积环
     ctx.save();
     ctx.translate(x, y);
-    ctx.rotate(-0.34 + Math.sin(time * 0.7) * 0.06);
-    ctx.strokeStyle = '#fb923c';
-    ctx.lineWidth = 5;
+    ctx.rotate(-0.3);
+    ctx.strokeStyle = '#f59e6b';
+    ctx.lineWidth = 4;
     ctx.beginPath();
-    ctx.ellipse(0, 0, r * 1.85, r * 0.56, 0, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.strokeStyle = 'rgba(255, 237, 213, 0.72)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, r * 1.55, r * 0.44, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, r * 1.72, r * 0.48, 0, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
 
-    // 事件视界纯黑核心 + 光子球亮边
-    ctx.fillStyle = '#03040a';
+    ctx.fillStyle = '#070b14';
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fill();
-
     ctx.strokeStyle = '#fed7aa';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.lineWidth = 2.5;
     ctx.stroke();
     return;
   }
 
-  // 外层大气光环
-  ctx.fillStyle = glow || '#bae6fd';
-  ctx.globalAlpha = 0.11;
-  ctx.beginPath();
-  ctx.arc(x, y, r * 1.55, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.globalAlpha = 0.18;
+  // 淡色大气晕环
+  ctx.fillStyle = glow || '#93c5fd';
+  ctx.globalAlpha = 0.12;
   ctx.beginPath();
   ctx.arc(x, y, r * 1.24, 0, Math.PI * 2);
   ctx.fill();
   ctx.globalAlpha = 1;
 
-  // 行星后半光环
+  // 行星后半光环（带环土黄色气态行星等）
   if (ring) {
     ctx.save();
     ctx.translate(x, y);
-    ctx.rotate(-0.32);
-    ctx.strokeStyle = glow || '#fde68a';
+    ctx.rotate(-0.28);
+    ctx.strokeStyle = glow || '#f3cf8a';
     ctx.globalAlpha = 0.45;
     ctx.lineWidth = 6;
     ctx.beginPath();
-    ctx.ellipse(0, 0, r * 1.72, r * 0.48, 0, Math.PI, Math.PI * 2);
+    ctx.ellipse(0, 0, r * 1.66, r * 0.44, 0, Math.PI, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
     ctx.globalAlpha = 1;
   }
 
-  // 行星主体
-  ctx.fillStyle = color || '#38bdf8';
+  // 扁平卡通星球主体
+  ctx.fillStyle = color || '#4f8fd6';
   ctx.beginPath();
   ctx.arc(x, y, r, 0, Math.PI * 2);
   ctx.fill();
 
-  // 暗面阴影层（使用偏移圆叠加，绝不调用 ctx.clip）
-  ctx.fillStyle = 'rgba(4, 6, 18, 0.34)';
+  // 简约暗面层（无 ctx.clip，使用偏移半透明圆）
+  ctx.fillStyle = 'rgba(9, 18, 35, 0.24)';
   ctx.beginPath();
-  ctx.arc(x + r * 0.22, y + r * 0.2, r * 0.84, 0, Math.PI * 2);
+  ctx.arc(x + r * 0.2, y + r * 0.18, r * 0.84, 0, Math.PI * 2);
   ctx.fill();
 
-  // 亮面高光点与反光弧
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.26)';
-  ctx.beginPath();
-  ctx.arc(x - r * 0.28, y - r * 0.28, r * 0.38, 0, Math.PI * 2);
-  ctx.fill();
+  // 岩石行星简约环形山 / 气态行星平缓云带
+  if (kind === 'terran' || kind === 'emerald') {
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+    ctx.beginPath();
+    ctx.arc(x - r * 0.28, y - r * 0.22, r * 0.22, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(x + r * 0.24, y + r * 0.26, r * 0.14, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+    roundRect(ctx, x - r * 0.56, y - r * 0.22, r * 1.12, r * 0.16, r * 0.08);
+    ctx.fill();
+    roundRect(ctx, x - r * 0.42, y + r * 0.08, r * 0.88, r * 0.13, r * 0.06);
+    ctx.fill();
+  }
 
-  ctx.strokeStyle = glow || '#e0f2fe';
-  ctx.globalAlpha = 0.65;
-  ctx.lineWidth = 2.5;
+  // 柔和边缘亮弧
+  ctx.strokeStyle = glow || '#bae6fd';
+  ctx.globalAlpha = 0.55;
+  ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.arc(x, y, r - 1, -Math.PI * 0.85, -Math.PI * 0.15);
+  ctx.arc(x, y, r - 1, -Math.PI * 0.82, -Math.PI * 0.18);
   ctx.stroke();
   ctx.globalAlpha = 1;
 
@@ -326,26 +344,90 @@ export function drawPlanet(ctx, p, time = 0) {
   if (ring) {
     ctx.save();
     ctx.translate(x, y);
-    ctx.rotate(-0.32);
-    ctx.strokeStyle = glow || '#fde68a';
-    ctx.globalAlpha = 0.72;
+    ctx.rotate(-0.28);
+    ctx.strokeStyle = glow || '#f3cf8a';
+    ctx.globalAlpha = 0.78;
     ctx.lineWidth = 6;
     ctx.beginPath();
-    ctx.ellipse(0, 0, r * 1.72, r * 0.48, 0, 0, Math.PI);
+    ctx.ellipse(0, 0, r * 1.66, r * 0.44, 0, 0, Math.PI);
     ctx.stroke();
     ctx.restore();
     ctx.globalAlpha = 1;
   }
 }
 
-// 绘制虫洞配对连线与双端漩涡门
+// 绘制母星轨道与「环形脉冲绿光弹射窗口」（缓慢放大收缩脉动，视觉醒目）
+export function drawGreenWindow(ctx, cx, cy, orbitR, sweetAngle, time = 0, inWindow = false, flash = 0) {
+  // 轨道基础淡环
+  ctx.save();
+  ctx.setLineDash([7, 8]);
+  ctx.strokeStyle = 'rgba(148, 197, 255, 0.26)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(cx, cy, orbitR, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // 轨道上的绿光最佳弧段
+  const arcHalf = PERFECT_WINDOW_RAD;
+  ctx.strokeStyle = inWindow ? '#4ade80' : 'rgba(52, 211, 153, 0.78)';
+  ctx.lineWidth = inWindow ? 8 : 6;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.arc(cx, cy, orbitR, sweetAngle - arcHalf, sweetAngle + arcHalf);
+  ctx.stroke();
+
+  // 最佳点环形脉冲绿光（缓慢放大收缩脉动）
+  const wx = cx + Math.cos(sweetAngle) * orbitR;
+  const wy = cy + Math.sin(sweetAngle) * orbitR;
+  const pulse = 0.5 + 0.5 * Math.sin(time * 3.8);
+  const outerR = 20 + pulse * 14 + flash * 26;
+  const innerR = 13 + pulse * 4;
+
+  // 外层脉冲光晕
+  ctx.fillStyle = 'rgba(52, 211, 153, ' + (0.14 + pulse * 0.14 + flash * 0.28).toFixed(2) + ')';
+  ctx.beginPath();
+  ctx.arc(wx, wy, outerR, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = 'rgba(74, 222, 128, ' + (0.48 + (1 - pulse) * 0.42).toFixed(2) + ')';
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.arc(wx, wy, outerR, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // 内层醒目绿光环
+  ctx.strokeStyle = inWindow ? '#bbf7d0' : '#4ade80';
+  ctx.lineWidth = inWindow ? 3.5 : 2.6;
+  ctx.beginPath();
+  ctx.arc(wx, wy, innerR, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // 绿光核心亮点
+  ctx.fillStyle = inWindow ? '#ffffff' : '#86efac';
+  ctx.beginPath();
+  ctx.arc(wx, wy, inWindow ? 5.5 : 4.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 完美弹射瞬间的绿光爆闪波纹
+  if (flash > 0.02) {
+    ctx.strokeStyle = 'rgba(134, 239, 172, ' + (flash * 0.9).toFixed(2) + ')';
+    ctx.lineWidth = 4 * flash + 1;
+    ctx.beginPath();
+    ctx.arc(wx, wy, 22 + (1 - flash) * 86, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// 绘制虫洞配对
 export function drawWormholePair(ctx, wh, time = 0) {
-  const color = wh.color || '#00e5ff';
+  const color = wh.color || '#38bdf8';
   ctx.save();
   ctx.setLineDash([6, 10]);
   ctx.strokeStyle = color;
-  ctx.globalAlpha = 0.26;
-  ctx.lineWidth = 2;
+  ctx.globalAlpha = 0.22;
+  ctx.lineWidth = 1.8;
   ctx.beginPath();
   ctx.moveTo(wh.ax, wh.ay);
   ctx.lineTo(wh.bx, wh.by);
@@ -361,39 +443,23 @@ function drawSingleWormhole(ctx, x, y, r, color, time, dir) {
   ctx.save();
   ctx.translate(x, y);
   ctx.fillStyle = color;
-  ctx.globalAlpha = 0.18;
+  ctx.globalAlpha = 0.14;
   ctx.beginPath();
-  ctx.arc(0, 0, r * 1.38, 0, Math.PI * 2);
+  ctx.arc(0, 0, r * 1.32, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.globalAlpha = 0.85;
+  ctx.globalAlpha = 0.8;
   ctx.strokeStyle = color;
-  ctx.lineWidth = 3.2;
+  ctx.lineWidth = 3;
   for (let i = 0; i < 3; i++) {
-    const start = time * 2.6 * dir + (i * Math.PI * 2) / 3;
+    const start = time * 2.4 * dir + (i * Math.PI * 2) / 3;
     ctx.beginPath();
-    ctx.arc(0, 0, r * 0.96, start, start + 1.25);
+    ctx.arc(0, 0, r * 0.92, start, start + 1.2);
     ctx.stroke();
   }
-
-  ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = 2;
-  for (let i = 0; i < 2; i++) {
-    const start = -time * 3.8 * dir + i * Math.PI;
-    ctx.beginPath();
-    ctx.arc(0, 0, r * 0.56, start, start + 1.5);
-    ctx.stroke();
-  }
-
-  ctx.fillStyle = '#050816';
+  ctx.fillStyle = '#091223';
   ctx.beginPath();
-  ctx.arc(0, 0, r * 0.34, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = '#ffffff';
-  ctx.globalAlpha = 0.85;
-  ctx.beginPath();
-  ctx.arc(0, 0, r * 0.14, 0, Math.PI * 2);
+  ctx.arc(0, 0, r * 0.36, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
   ctx.globalAlpha = 1;
@@ -402,54 +468,44 @@ function drawSingleWormhole(ctx, x, y, r, color, time, dir) {
 // 绘制陨石小行星
 export function drawAsteroid(ctx, a, time = 0) {
   const { x, y, r } = a;
-  const rot = time * 0.35 + (a.seed || (x * 0.01 + y * 0.01));
-  const verts = 8;
+  const rot = time * 0.28 + (a.seed || 1.2);
+  const verts = 7;
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(rot);
   ctx.beginPath();
   for (let i = 0; i < verts; i++) {
     const ang = (Math.PI * 2 * i) / verts;
-    const wobble = 0.82 + 0.24 * Math.sin(i * 2.7 + (a.seed || 1.3));
+    const wobble = 0.84 + 0.18 * Math.sin(i * 2.5 + (a.seed || 1.3));
     const px = Math.cos(ang) * r * wobble;
     const py = Math.sin(ang) * r * wobble;
     if (i === 0) ctx.moveTo(px, py);
     else ctx.lineTo(px, py);
   }
   ctx.closePath();
-  ctx.fillStyle = '#334155';
+  ctx.fillStyle = '#3b4a63';
   ctx.fill();
   ctx.strokeStyle = '#94a3b8';
-  ctx.lineWidth = 2.4;
+  ctx.lineWidth = 2;
   ctx.stroke();
-
-  // 表面陨石坑
-  ctx.fillStyle = '#1e293b';
-  ctx.beginPath();
-  ctx.arc(-r * 0.25, -r * 0.12, r * 0.22, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(r * 0.26, r * 0.22, r * 0.15, 0, Math.PI * 2);
-  ctx.fill();
   ctx.restore();
 }
 
-// 绘制可收集的星尘晶体
+// 绘制简约四角星收集物（轻微上下浮动）
 export function drawStardust(ctx, s, time = 0) {
   if (s.collected) return;
-  const { x, y } = s;
-  const pulse = 1 + 0.14 * Math.sin(time * 4.5 + x * 0.02);
+  const bob = Math.sin(time * 3.0 + s.x * 0.03) * 4.5;
+  const pulse = 1 + 0.08 * Math.sin(time * 3.6 + s.y * 0.02);
   ctx.save();
-  ctx.translate(x, y);
+  ctx.translate(s.x, s.y + bob);
 
-  ctx.fillStyle = 'rgba(255, 209, 102, 0.22)';
+  ctx.fillStyle = 'rgba(253, 224, 71, 0.16)';
   ctx.beginPath();
-  ctx.arc(0, 0, 22 * pulse, 0, Math.PI * 2);
+  ctx.arc(0, 0, 19 * pulse, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.rotate(time * 1.4);
-  const outer = 14 * pulse;
-  const inner = 5.5 * pulse;
+  const outer = 13.5 * pulse;
+  const inner = 4.6 * pulse;
   ctx.beginPath();
   for (let i = 0; i < 8; i++) {
     const ang = (Math.PI * i) / 4;
@@ -460,109 +516,78 @@ export function drawStardust(ctx, s, time = 0) {
     else ctx.lineTo(px, py);
   }
   ctx.closePath();
-  ctx.fillStyle = '#ffd166';
+  ctx.fillStyle = '#fde047';
   ctx.fill();
-  ctx.strokeStyle = '#fffbeb';
-  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = '#fef9c3';
+  ctx.lineWidth = 1.4;
   ctx.stroke();
-
-  ctx.fillStyle = '#ffffff';
-  ctx.beginPath();
-  ctx.arc(0, 0, 3.6, 0, Math.PI * 2);
-  ctx.fill();
   ctx.restore();
 }
 
-// 绘制旋转空间站停靠港
-export function drawStation(ctx, st, time = 0) {
+// 绘制目标空间站（停靠成功时柔和光晕放大）
+export function drawStation(ctx, st, time = 0, dockGlow = 0) {
   const { x, y, r } = st;
-  const pulse = 1 + 0.1 * Math.sin(time * 3.8);
+  const pulse = 1 + 0.07 * Math.sin(time * 3.2);
 
   ctx.save();
   ctx.translate(x, y);
 
-  // 外层停靠捕获光圈
-  ctx.fillStyle = 'rgba(0, 245, 155, 0.14)';
-  ctx.beginPath();
-  ctx.arc(0, 0, r * 1.45 * pulse, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.setLineDash([7, 7]);
-  ctx.strokeStyle = '#00f59b';
-  ctx.lineWidth = 2.4;
-  ctx.beginPath();
-  ctx.arc(0, 0, r * 1.22, time * 0.9, time * 0.9 + Math.PI * 2);
-  ctx.stroke();
-  ctx.setLineDash([]);
-
-  // 旋转主体与 4 个太阳能翼臂
-  ctx.rotate(-time * 0.85);
-  ctx.strokeStyle = '#7ef9ff';
-  ctx.lineWidth = 4;
-  for (let i = 0; i < 4; i++) {
-    const a = (Math.PI * i) / 2;
+  // 成功停靠柔和光晕
+  if (dockGlow > 0.02) {
+    ctx.fillStyle = 'rgba(74, 222, 128, ' + (0.28 * dockGlow).toFixed(2) + ')';
     ctx.beginPath();
-    ctx.moveTo(Math.cos(a) * (r * 0.45), Math.sin(a) * (r * 0.45));
-    ctx.lineTo(Math.cos(a) * (r * 1.05), Math.sin(a) * (r * 1.05));
-    ctx.stroke();
-
-    // 翼板末端节点
-    ctx.fillStyle = '#38bdf8';
-    ctx.beginPath();
-    ctx.arc(Math.cos(a) * (r * 1.05), Math.sin(a) * (r * 1.05), 5.5, 0, Math.PI * 2);
+    ctx.arc(0, 0, r * (1.5 + (1 - dockGlow) * 1.1), 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // 外环钢圈
-  ctx.strokeStyle = '#e2e8f0';
-  ctx.lineWidth = 4.5;
+  ctx.fillStyle = 'rgba(52, 211, 153, 0.11)';
   ctx.beginPath();
-  ctx.arc(0, 0, r * 0.72, 0, Math.PI * 2);
+  ctx.arc(0, 0, r * 1.38 * pulse, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.setLineDash([6, 6]);
+  ctx.strokeStyle = 'rgba(74, 222, 128, 0.72)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 1.15, time * 0.7, time * 0.7 + Math.PI * 2);
   ctx.stroke();
+  ctx.setLineDash([]);
 
-  // 核心信标
-  ctx.fillStyle = '#0f172a';
-  ctx.beginPath();
-  ctx.arc(0, 0, r * 0.42, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = '#00f59b';
-  ctx.beginPath();
-  ctx.arc(0, 0, r * 0.24 * pulse, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = '#ffffff';
-  ctx.beginPath();
-  ctx.arc(0, 0, r * 0.1, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-}
-
-// 绘制发射基座
-export function drawLaunchPad(ctx, x, y, time = 0) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
-  ctx.lineWidth = 2.5;
-  for (let i = 0; i < 3; i++) {
-    const a = time * 0.8 + (i * Math.PI * 2) / 3;
+  ctx.rotate(-time * 0.65);
+  ctx.strokeStyle = '#7dd3fc';
+  ctx.lineWidth = 3.5;
+  for (let i = 0; i < 4; i++) {
+    const a = (Math.PI * i) / 2;
     ctx.beginPath();
-    ctx.arc(0, 0, 26, a, a + 1.35);
+    ctx.moveTo(Math.cos(a) * (r * 0.42), Math.sin(a) * (r * 0.42));
+    ctx.lineTo(Math.cos(a) * (r * 0.96), Math.sin(a) * (r * 0.96));
     ctx.stroke();
   }
-  ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
+
+  ctx.strokeStyle = '#e2e8f0';
+  ctx.lineWidth = 3.8;
   ctx.beginPath();
-  ctx.arc(0, 0, 20, 0, Math.PI * 2);
+  ctx.arc(0, 0, r * 0.68, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.fillStyle = '#0f1c33';
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.38, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#4ade80';
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.21 * pulse, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 }
 
-// 绘制预测虚线星轨
+// 绘制浅淡预判虚线（新手辅助，低饱和不刺眼）
 export function drawTrajectory(ctx, points, options = {}) {
   if (!points || points.length === 0) return;
-  const color = options.color || '#7ef9ff';
-  const maxAlpha = options.alpha ?? 0.9;
-  const baseRadius = options.radius ?? 4.2;
+  const color = options.color || '#bae6fd';
+  const maxAlpha = options.alpha ?? 0.42;
+  const baseRadius = options.radius ?? 3.2;
   const step = options.step ?? 2;
 
   ctx.fillStyle = color;
@@ -571,7 +596,7 @@ export function drawTrajectory(ctx, points, options = {}) {
     if (pt.jump) continue;
     const t = i / points.length;
     ctx.globalAlpha = maxAlpha * (1 - t * 0.78);
-    const rad = Math.max(1.6, baseRadius * (1 - t * 0.52));
+    const rad = Math.max(1.4, baseRadius * (1 - t * 0.48));
     ctx.beginPath();
     ctx.arc(pt.x, pt.y, rad, 0, Math.PI * 2);
     ctx.fill();
@@ -579,79 +604,134 @@ export function drawTrajectory(ctx, points, options = {}) {
   ctx.globalAlpha = 1;
 }
 
-// 绘制探针尾迹
-export function drawTrail(ctx, trail) {
+// 绘制分级轨迹拖尾：完美切线=亮蓝发光流线；普通=柔和浅蓝；失误=红色警示
+export function drawTrail(ctx, trail, grade = 'normal') {
   if (!trail || trail.length < 2) return;
-  const n = trail.length;
-  for (let i = 0; i < n; i++) {
-    const pt = trail[i];
-    const ratio = (i + 1) / n;
-    ctx.globalAlpha = ratio * 0.75;
-    ctx.fillStyle = pt.boost ? '#ffd166' : '#38bdf8';
+  const style = getActiveTrail();
+  const isPerfect = grade === 'perfect';
+  const isFail = grade === 'fail';
+
+  const coreColor = isFail ? '#f87171' : isPerfect ? style.perfectColor : style.normalColor;
+  const outerColor = isFail
+    ? 'rgba(248, 113, 113, 0.28)'
+    : isPerfect
+      ? 'rgba(56, 189, 248, 0.28)'
+      : 'rgba(148, 163, 184, 0.16)';
+
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  // 外层发光流线
+  if (isPerfect || isFail) {
+    ctx.strokeStyle = outerColor;
+    ctx.lineWidth = isPerfect ? 13 : 9;
     ctx.beginPath();
-    ctx.arc(pt.x, pt.y, 1.8 + ratio * 4.5, 0, Math.PI * 2);
-    ctx.fill();
+    for (let i = 0; i < trail.length; i++) {
+      const pt = trail[i];
+      if (i === 0 || pt.jump) ctx.moveTo(pt.x, pt.y);
+      else ctx.lineTo(pt.x, pt.y);
+    }
+    ctx.stroke();
   }
+
+  // 主流线
+  ctx.strokeStyle = coreColor;
+  ctx.globalAlpha = isPerfect ? 0.92 : isFail ? 0.85 : 0.62;
+  ctx.lineWidth = isPerfect ? 4.8 : 3.2;
+  ctx.beginPath();
+  for (let i = 0; i < trail.length; i++) {
+    const pt = trail[i];
+    if (i === 0 || pt.jump) ctx.moveTo(pt.x, pt.y);
+    else ctx.lineTo(pt.x, pt.y);
+  }
+  ctx.stroke();
+
+  // 特殊拖尾样式点缀
+  if (isPerfect && style.id === 'sparkle') {
+    ctx.fillStyle = '#ffffff';
+    for (let i = 2; i < trail.length; i += 4) {
+      const pt = trail[i];
+      ctx.globalAlpha = (i / trail.length) * 0.85;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (isPerfect && style.id === 'quantum') {
+    ctx.strokeStyle = '#e0f2fe';
+    ctx.globalAlpha = 0.7;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    for (let i = 0; i < trail.length; i++) {
+      const pt = trail[i];
+      if (i === 0 || pt.jump) ctx.moveTo(pt.x, pt.y);
+      else ctx.lineTo(pt.x, pt.y);
+    }
+    ctx.stroke();
+  }
+
+  ctx.restore();
   ctx.globalAlpha = 1;
 }
 
-// 绘制太空探针飞船
-export function drawProbe(ctx, x, y, angle, thrusting = false, time = 0) {
+// 绘制小巧三角探针飞船（支持已解锁皮肤 + 简洁发光尾焰）
+export function drawProbe(ctx, x, y, angle, thrusting = false, time = 0, highlightGlow = false) {
+  const skin = getActiveSkin();
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(angle);
 
-  // 推进尾焰
   if (thrusting) {
-    const flick = 0.8 + 0.35 * Math.sin(time * 42);
-    ctx.fillStyle = 'rgba(255, 184, 0, 0.85)';
+    const flick = 0.85 + 0.25 * Math.sin(time * 36);
+    ctx.fillStyle = skin.flame;
+    ctx.globalAlpha = 0.82;
     ctx.beginPath();
-    ctx.moveTo(-11, -6);
-    ctx.lineTo(-28 * flick, 0);
-    ctx.lineTo(-11, 6);
+    ctx.moveTo(-10, -5);
+    ctx.lineTo(-24 * flick, 0);
+    ctx.lineTo(-10, 5);
     ctx.closePath();
     ctx.fill();
 
-    ctx.fillStyle = '#7ef9ff';
+    ctx.fillStyle = '#ffffff';
+    ctx.globalAlpha = 0.9;
     ctx.beginPath();
-    ctx.moveTo(-11, -3.5);
-    ctx.lineTo(-20 * flick, 0);
-    ctx.lineTo(-11, 3.5);
+    ctx.moveTo(-10, -2.5);
+    ctx.lineTo(-16 * flick, 0);
+    ctx.lineTo(-10, 2.5);
     ctx.closePath();
     ctx.fill();
+    ctx.globalAlpha = 1;
   }
 
-  // 外层光晕
-  ctx.fillStyle = 'rgba(126, 249, 255, 0.24)';
+  // 柔和机身光晕
+  ctx.fillStyle = highlightGlow ? 'rgba(74, 222, 128, 0.34)' : skin.glow;
   ctx.beginPath();
-  ctx.arc(0, 0, 18, 0, Math.PI * 2);
+  ctx.arc(0, 0, highlightGlow ? 20 : 16, 0, Math.PI * 2);
   ctx.fill();
 
-  // 三角翼机身
-  ctx.fillStyle = '#f8fafc';
+  // 小巧三角翼机身
+  ctx.fillStyle = skin.body;
   ctx.beginPath();
-  ctx.moveTo(18, 0);
-  ctx.lineTo(-12, -11);
-  ctx.lineTo(-7, 0);
-  ctx.lineTo(-12, 11);
+  ctx.moveTo(16, 0);
+  ctx.lineTo(-11, -10);
+  ctx.lineTo(-6, 0);
+  ctx.lineTo(-11, 10);
   ctx.closePath();
   ctx.fill();
 
-  // 机翼霓虹条
-  ctx.strokeStyle = '#38bdf8';
-  ctx.lineWidth = 2.2;
+  ctx.strokeStyle = highlightGlow ? '#4ade80' : skin.rim;
+  ctx.lineWidth = 2;
   ctx.stroke();
 
-  // 驾驶舱蓝光
-  ctx.fillStyle = '#00e5ff';
+  ctx.fillStyle = skin.cockpit;
   ctx.beginPath();
-  ctx.ellipse(4, 0, 5.5, 3.2, 0, 0, Math.PI * 2);
+  ctx.ellipse(3, 0, 4.8, 2.6, 0, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.restore();
 }
 
-// 轨道物理步进（Symplectic Euler + 4 子步，支持引力、黑洞、虫洞与微调推进器）
+// 轨道物理步进（Symplectic Euler + 4 子步）
 export function stepOrbitPhysics(probe, env, dt, options = {}) {
   const substeps = options.substeps ?? 4;
   const subDt = dt / substeps;
@@ -685,7 +765,6 @@ export function stepOrbitPhysics(probe, env, dt, options = {}) {
       ay += (dy / dist) * a;
     }
 
-    // 飞行中按住微调推进器
     if (options.boost && probe.fuel > 0) {
       const speed = Math.hypot(probe.vx, probe.vy);
       if (speed > 1) {
@@ -695,11 +774,9 @@ export function stepOrbitPhysics(probe, env, dt, options = {}) {
       probe.fuel = Math.max(0, probe.fuel - subDt);
     }
 
-    // Symplectic Euler: 先更新速度，再更新位置
     probe.vx += ax * subDt;
     probe.vy += ay * subDt;
 
-    // 限速防止奇点数值爆炸
     const curSpd = Math.hypot(probe.vx, probe.vy);
     if (curSpd > 1250) {
       const k = 1250 / curSpd;
@@ -711,7 +788,6 @@ export function stepOrbitPhysics(probe, env, dt, options = {}) {
     probe.y += probe.vy * subDt;
     probe.angle = Math.atan2(probe.vy, probe.vx);
 
-    // 虫洞跃迁检测
     if (probe.portalCooldown <= 0 && wormholes.length > 0) {
       for (let i = 0; i < wormholes.length; i++) {
         const wh = wormholes[i];
@@ -728,45 +804,40 @@ export function stepOrbitPhysics(probe, env, dt, options = {}) {
           probe.x = exitX + nx * (wh.r + 12);
           probe.y = exitY + ny * (wh.r + 12);
           probe.portalCooldown = 0.30;
-          teleported = { x: exitX, y: exitY, color: wh.color || '#00e5ff' };
+          teleported = { x: exitX, y: exitY, color: wh.color || '#38bdf8' };
           break;
         }
       }
     }
 
-    // 星尘晶体收集检测
     for (let i = 0; i < stars.length; i++) {
       const st = stars[i];
-      if (!st.collected && Math.hypot(probe.x - st.x, probe.y - st.y) <= 30) {
+      if (!st.collected && Math.hypot(probe.x - st.x, probe.y - st.y) <= 32) {
         st.collected = true;
         collectedStar = st;
       }
     }
 
-    // 空间站停靠成功检测
-    if (station && Math.hypot(probe.x - station.x, probe.y - station.y) <= station.r + PROBE_RADIUS + 8) {
+    if (station && Math.hypot(probe.x - station.x, probe.y - station.y) <= station.r + PROBE_RADIUS + 10) {
       return { status: 'docked', collectedStar, teleported };
     }
 
-    // 行星碰撞检测
     for (let i = 0; i < planets.length; i++) {
       const p = planets[i];
-      if (Math.hypot(probe.x - p.x, probe.y - p.y) <= p.r + PROBE_RADIUS * 0.65) {
+      if (Math.hypot(probe.x - p.x, probe.y - p.y) <= p.r + PROBE_RADIUS * 0.62) {
         return { status: 'crashed-planet', planet: p, collectedStar, teleported };
       }
     }
 
-    // 小行星碰撞检测
     for (let i = 0; i < asteroids.length; i++) {
       const ast = asteroids[i];
-      if (Math.hypot(probe.x - ast.x, probe.y - ast.y) <= ast.r + PROBE_RADIUS * 0.7) {
+      if (Math.hypot(probe.x - ast.x, probe.y - ast.y) <= ast.r + PROBE_RADIUS * 0.68) {
         return { status: 'crashed-asteroid', collectedStar, teleported };
       }
     }
 
-    // 越界检测（保留充裕深空甩尾边距）
     if (bounds) {
-      const pad = 160;
+      const pad = 150;
       if (
         probe.x < bounds.left - pad ||
         probe.x > bounds.right + pad ||
@@ -781,8 +852,8 @@ export function stepOrbitPhysics(probe, env, dt, options = {}) {
   return { status: 'flying', collectedStar, teleported };
 }
 
-// 实时轨道预测（与真实飞行共享完全一致的 Symplectic Euler 物理积分）
-export function predictTrajectory(startX, startY, vx, vy, env, maxSteps = 96, stepDt = 0.024) {
+// 实时轨道预测（与真实飞行共享完全一致的物理积分）
+export function predictTrajectory(startX, startY, vx, vy, env, maxSteps = 84, stepDt = 0.022) {
   const sim = {
     x: startX,
     y: startY,
@@ -804,10 +875,15 @@ export function predictTrajectory(startX, startY, vx, vy, env, maxSteps = 96, st
   const points = [];
   let willDock = false;
   let willCrash = false;
+  let minStationDist = Infinity;
 
   for (let i = 0; i < maxSteps; i++) {
     const res = stepOrbitPhysics(sim, simEnv, stepDt, { substeps: 2, boost: false });
     points.push({ x: sim.x, y: sim.y, jump: Boolean(res.teleported) });
+    if (env.station) {
+      const d = Math.hypot(sim.x - env.station.x, sim.y - env.station.y);
+      if (d < minStationDist) minStationDist = d;
+    }
     if (res.status === 'docked') {
       willDock = true;
       break;
@@ -818,5 +894,48 @@ export function predictTrajectory(startX, startY, vx, vy, env, maxSteps = 96, st
     }
   }
 
-  return { points, willDock, willCrash };
+  return { points, willDock, willCrash, minStationDist };
+}
+
+// 精确求解母星绕行轨道上的「最佳绿光窗口角」及沿途星星排布点
+export function solveSweetSpotAngle(homePlanet, orbitR, launchSpeed, dir, env) {
+  const samples = 72;
+  let bestAngle = -Math.PI * 0.72;
+  let bestScore = -Infinity;
+  let bestPreview = null;
+
+  for (let i = 0; i < samples; i++) {
+    const ang = -Math.PI + (Math.PI * 2 * i) / samples;
+    const px = homePlanet.x + Math.cos(ang) * orbitR;
+    const py = homePlanet.y + Math.sin(ang) * orbitR;
+    const tangent = ang + (Math.PI / 2) * dir;
+    const vx = Math.cos(tangent) * launchSpeed;
+    const vy = Math.sin(tangent) * launchSpeed;
+    const pred = predictTrajectory(px, py, vx, vy, env, 96, 0.022);
+    const score = (pred.willDock ? 10000 : 0) - pred.minStationDist - (pred.willCrash ? 400 : 0);
+    if (score > bestScore) {
+      bestScore = score;
+      bestAngle = ang;
+      bestPreview = pred;
+    }
+  }
+  return { sweetAngle: bestAngle, bestPreview };
+}
+
+// 根据当前轨道角与最佳绿光角，判定三档时机（完美 / 普通 / 过早 / 过晚）
+export function evaluateLaunchTiming(currentAngle, sweetAngle, dir) {
+  // signed > 0 表示飞船已越过绿光中心（过晚）；signed < 0 表示未到绿光中心（过早）
+  const signed = normalizeAngleDiff(currentAngle, sweetAngle) * dir;
+  const abs = Math.abs(signed);
+  if (abs <= PERFECT_WINDOW_RAD) {
+    return { grade: 'perfect', timingHint: '引力弹弓！', signed };
+  }
+  if (abs <= NORMAL_WINDOW_RAD) {
+    return { grade: 'normal', timingHint: '普通弹射', signed };
+  }
+  return {
+    grade: 'fail',
+    timingHint: signed < 0 ? '时机过早' : '时机过晚',
+    signed,
+  };
 }

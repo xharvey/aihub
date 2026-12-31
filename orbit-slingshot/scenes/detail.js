@@ -1,10 +1,19 @@
-// 详情页场景：星轨弹射横屏 1560×720 深空星图（12 大星系关卡 + 拖拽弹弓瞄准 + 飞行中长按微调推进 + 云存档星级）。
-// 严格遵守安全区规范：全部 HUD 与控件避开边缘及右下角宿主声音开关，禁用 ctx.clip() 与逐帧渐变。
+// 详情页场景：星轨弹射横屏 1560×720 完整星图模式。
+// - 4 大星区 12 关长距离多星球引力关卡，支持「看准绿光弹射」与「拖拽自定义角度推力」双操作
+// - 防误触：飞行过程中单击不重置轨道，改为「双击重置轨道」（同时顶部保留独立重置键）
+// - 内置星尘成长体系：飞船皮肤（4款）、拖尾样式（3款）、星球图鉴科普短句（6颗）、4项成就（画布内无弹窗切换）
+// - 结算页自动循环回放本局完美弹射高光弧线 + 预设抖音文案「这波引力弹弓太丝滑｜星轨弹射」一键复制/分享
 import {
+  ACHIEVEMENTS,
   MAX_LAUNCH_SPEED,
   MIN_LAUNCH_SPEED,
+  PERFECT_WINDOW_RAD,
+  PLANET_CODEX,
+  SHARE_CAPTION,
+  SHIP_SKINS,
+  TRAIL_STYLES,
   drawAsteroid,
-  drawLaunchPad,
+  drawGreenWindow,
   drawParticles,
   drawPlanet,
   drawProbe,
@@ -14,9 +23,12 @@ import {
   drawTrail,
   drawTrajectory,
   drawWormholePair,
+  evaluateLaunchTiming,
   game,
+  normalizeAngleDiff,
   predictTrajectory,
   roundRect,
+  solveSweetSpotAngle,
   spawnParticles,
   spawnThrusterParticle,
   stepOrbitPhysics,
@@ -38,7 +50,7 @@ function clamp(v, lo, hi) {
 }
 
 function speedFromPower(power) {
-  return MIN_LAUNCH_SPEED + (MAX_LAUNCH_SPEED - MIN_LAUNCH_SPEED) * clamp(power, 0.1, 1);
+  return MIN_LAUNCH_SPEED + (MAX_LAUNCH_SPEED - MIN_LAUNCH_SPEED) * clamp(power, 0.15, 1);
 }
 
 export function createScene() {
@@ -47,30 +59,59 @@ export function createScene() {
   let bgTime = 0;
   let layoutData = null;
 
-  // 当前星系实例状态（像素坐标系，随 layoutData 动态映射）
   let env = null;
+  let viewMode = 'play'; // 'play' | 'hangar' (皮肤/拖尾/星球图鉴/成就)
   let levelState = 'aim'; // 'aim' | 'flying' | 'crashed' | 'cleared' | 'all-cleared'
-  let aimAngle = -0.45;
+
+  // 轨道绕行 + 绿光窗口 + 拖拽自定义微调
+  let orbitAngle = -0.6;
+  let sweetAngle = -0.6;
+  let aimMode = 'orbit'; // 'orbit' | 'custom'
+  let aimAngle = -0.46;
   let aimPower = 0.68;
   let preview = { points: [], willDock: false, willCrash: false };
-  let lastShotPoints = null;
   let probe = { x: 0, y: 0, vx: 0, vy: 0, angle: 0, fuel: 1, maxFuel: 1, portalCooldown: 0 };
   let trail = [];
+  let flightGrade = 'normal'; // 'perfect' | 'normal' | 'fail'
+  let launchTimingHint = '';
+  let greenFlash = 0;
+  let dockGlow = 0;
   let crashTimer = 0;
   let collectedInRun = 0;
+  let missCountInLevel = 0;
   let lastEarnedStars = 0;
   let lastEarnedDust = 0;
-  let statusMsg = '';
-  let statusColor = '#7ef9ff';
+  let lastRunScore = 0;
+  let unlockedFactText = '';
 
-  // 触控交互状态
-  let activePointer = null; // { id, mode: 'drag'|'boost'|'btn', target, startX, startY, curX, curY, nearProbe, moved }
+  // 防误触：飞行中记录上次单击时间，500ms 内双击重置轨道
+  let lastFlyingTapAt = 0;
+
+  // 结算高光循环回放索引 & 分享反馈
+  let replayTime = 0;
+  let shareHint = '';
+  let hangarMsg = '';
+
+  // 状态提示与居中浮字
+  let statusMsg = '看准绿光点击，或拖拽规划星轨';
+  let statusColor = '#bae6fd';
+  let popupText = '';
+  let popupColor = '#4ade80';
+  let popupTimer = 0;
+
+  let activePointer = null;
 
   function currentSystem() {
     if (!systemList.length) return null;
     const idx = clamp(game.currentLevelIndex, 0, systemList.length - 1);
     game.currentLevelIndex = idx;
     return systemList[idx];
+  }
+
+  function showPopup(text, color, dur = 1.15) {
+    popupText = text;
+    popupColor = color;
+    popupTimer = dur;
   }
 
   function computeLayout() {
@@ -84,33 +125,29 @@ export function createScene() {
     const hudH = 88;
     const hudY = box.top + 4;
     const padX = 8;
+    const btnGap = 8;
 
-    // 顶部右侧功能按钮组（全部位于顶部安全区，右下角完全留空避让宿主声音开关）
-    const btnGap = 10;
-    const nextW = landscape ? 116 : 96;
-    const resetW = landscape ? 100 : 92;
-    const showPrev = bw >= 860;
-    const prevW = showPrev ? 116 : 0;
+    // 右侧圆角半透科技风按钮组（全在顶部安全区，右下角彻底留空避让宿主声音键）
+    const nextW = landscape ? 104 : 88;
+    const resetW = landscape ? 92 : 88;
+    const hangarW = landscape ? 124 : 96;
+    const predictW = landscape ? 116 : 92;
 
     const nextBtn = { left: box.right - padX - nextW, top: hudY, width: nextW, height: hudH };
     const resetBtn = { left: nextBtn.left - btnGap - resetW, top: hudY, width: resetW, height: hudH };
-    const prevBtn = showPrev
-      ? { left: resetBtn.left - btnGap - prevW, top: hudY, width: prevW, height: hudH }
-      : null;
+    const hangarBtn = { left: resetBtn.left - btnGap - hangarW, top: hudY, width: hangarW, height: hudH };
+    const predictBtn = { left: hangarBtn.left - btnGap - predictW, top: hudY, width: predictW, height: hudH };
 
-    const buttonsLeft = prevBtn ? prevBtn.left : resetBtn.left;
-    const leftAvail = Math.max(200, buttonsLeft - (box.left + padX) - btnGap);
-    const infoW = landscape ? Math.min(430, Math.floor(leftAvail * 0.50)) : leftAvail;
+    const leftAvail = Math.max(200, predictBtn.left - (box.left + padX) - btnGap);
+    const infoW = landscape ? Math.min(390, Math.floor(leftAvail * 0.50)) : leftAvail;
     const infoPill = { left: box.left + padX, top: hudY, width: infoW, height: hudH };
 
     const teleLeft = infoPill.left + infoPill.width + btnGap;
-    const teleW = buttonsLeft - btnGap - teleLeft;
-    const telemetryPill =
-      landscape && teleW >= 180
-        ? { left: teleLeft, top: hudY, width: teleW, height: hudH }
-        : null;
+    const teleW = predictBtn.left - btnGap - teleLeft;
+    const telemetryPill = landscape && teleW >= 170
+      ? { left: teleLeft, top: hudY, width: teleW, height: hudH }
+      : null;
 
-    // 主星图舞台区域
     const arenaTop = hudY + hudH + 10;
     const arenaBottom = box.bottom - 10;
     const arena = {
@@ -118,24 +155,53 @@ export function createScene() {
       top: arenaTop,
       right: box.right - padX,
       bottom: arenaBottom,
-      width: Math.max(200, bw - padX * 2),
+      width: Math.max(220, bw - padX * 2),
       height: Math.max(200, arenaBottom - arenaTop),
     };
 
-    // 通关结算横幅与按钮（画布内居中，远离右下角声音键）
-    const bannerW = Math.min(640, arena.width - 32);
-    const bannerH = Math.min(340, arena.height - 28);
+    // 结算面板（居中，左侧高光循环回放框 + 右侧评分与抖音分享文案）
+    const bannerW = Math.min(960, arena.width - 28);
+    const bannerH = Math.min(430, arena.height - 20);
     const banner = {
       left: cx - bannerW / 2,
       top: arena.top + (arena.height - bannerH) / 2,
       width: bannerW,
       height: bannerH,
     };
-    const bBtnGap = 20;
-    const bBtnW = Math.max(150, Math.floor((bannerW - 56 - bBtnGap) / 2));
-    const bBtnY = banner.top + banner.height - 104;
-    const replayBtn = { left: cx - bBtnW - bBtnGap / 2, top: bBtnY, width: bBtnW, height: 88 };
-    const advanceBtn = { left: cx + bBtnGap / 2, top: bBtnY, width: bBtnW, height: 88 };
+    const bBtnY = banner.top + banner.height - 96;
+    const bGap = 14;
+    const bBtnW = Math.max(140, Math.floor((bannerW - 48 - bGap * 2) / 3));
+    const shareBtn = { left: banner.left + 24, top: bBtnY, width: bBtnW, height: 88 };
+    const replayBtn = { left: shareBtn.left + bBtnW + bGap, top: bBtnY, width: bBtnW, height: 88 };
+    const advanceBtn = { left: replayBtn.left + bBtnW + bGap, top: bBtnY, width: bBtnW, height: 88 };
+
+    // 图鉴/涂装整页画布按钮
+    const hangarCloseBtn = { left: box.right - padX - 150, top: hudY, width: 150, height: hudH };
+    const skinCards = [];
+    const trailCards = [];
+    const leftColW = Math.floor((arena.width - 24) * 0.48);
+    const skinW = Math.floor((leftColW - 12) / 2);
+    for (let i = 0; i < SHIP_SKINS.length; i++) {
+      const col = i % 2;
+      const row = Math.floor(i / 2);
+      skinCards.push({
+        skin: SHIP_SKINS[i],
+        left: arena.left + col * (skinW + 12),
+        top: arena.top + 42 + row * 102,
+        width: skinW,
+        height: 92,
+      });
+    }
+    const trailW = Math.floor((leftColW - 20) / 3);
+    for (let i = 0; i < TRAIL_STYLES.length; i++) {
+      trailCards.push({
+        trail: TRAIL_STYLES[i],
+        left: arena.left + i * (trailW + 10),
+        top: arena.top + 292,
+        width: trailW,
+        height: 92,
+      });
+    }
 
     return {
       box,
@@ -145,13 +211,24 @@ export function createScene() {
       landscape,
       infoPill,
       telemetryPill,
-      prevBtn,
+      predictBtn,
+      hangarBtn,
       resetBtn,
       nextBtn,
       arena,
       banner,
+      shareBtn,
       replayBtn,
       advanceBtn,
+      hangarCloseBtn,
+      skinCards,
+      trailCards,
+      codexRect: {
+        left: arena.left + leftColW + 24,
+        top: arena.top + 42,
+        width: arena.width - leftColW - 24,
+        height: arena.height - 52,
+      },
     };
   }
 
@@ -164,10 +241,10 @@ export function createScene() {
     const mapY = (ny) => a.top + ny * a.height;
 
     const prevCollected = preserveCollected && env ? env.stars.map((s) => s.collected) : null;
-
     const launch = {
       x: mapX(sys.launch.x),
       y: mapY(sys.launch.y),
+      orbitR: Math.round((sys.launch.orbitRadius || 52) * scale),
     };
     const station = {
       x: mapX(sys.station.x),
@@ -202,37 +279,71 @@ export function createScene() {
       bx: mapX(wh.bx),
       by: mapY(wh.by),
       r: Math.round((wh.r || 28) * scale),
-      color: wh.color || '#00e5ff',
+      color: wh.color || '#38bdf8',
     }));
+
+    const bounds = { left: a.left, top: a.top, right: a.right, bottom: a.bottom };
+    const defaultSpd = speedFromPower(sys.launch.defaultPower ?? 0.72);
+    const homeDummy = { x: launch.x, y: launch.y, r: Math.round(24 * scale) };
+    const solved = solveSweetSpotAngle(homeDummy, launch.orbitR, defaultSpd, 1, {
+      planets,
+      asteroids,
+      wormholes,
+      station,
+      bounds,
+    });
+    sweetAngle = solved.sweetAngle;
 
     return {
       sys,
       scale,
       launch,
+      homePlanet: {
+        x: launch.x,
+        y: launch.y,
+        r: Math.round(24 * scale),
+        mass: 0,
+        kind: 'terran',
+        color: '#4f8fd6',
+        glow: '#93c5fd',
+        ring: false,
+      },
       station,
       planets,
       stars,
       asteroids,
       wormholes,
-      bounds: { left: a.left, top: a.top, right: a.right, bottom: a.bottom },
+      bounds,
     };
   }
 
   function refreshPreview() {
     if (!env) return;
+    if (!game.showPredictLine) {
+      preview = { points: [], willDock: false, willCrash: false };
+      return;
+    }
     const spd = speedFromPower(aimPower);
+    let sx = env.launch.x;
+    let sy = env.launch.y;
+    let ang = aimAngle;
+    if (aimMode === 'orbit') {
+      sx = env.launch.x + Math.cos(orbitAngle) * env.launch.orbitR;
+      sy = env.launch.y + Math.sin(orbitAngle) * env.launch.orbitR;
+      ang = orbitAngle + Math.PI / 2;
+    }
     preview = predictTrajectory(
-      env.launch.x,
-      env.launch.y,
-      Math.cos(aimAngle) * spd,
-      Math.sin(aimAngle) * spd,
+      sx,
+      sy,
+      Math.cos(ang) * spd,
+      Math.sin(ang) * spd,
       env,
-      104,
-      0.024,
+      96,
+      0.023,
     );
   }
 
-  function loadLevel(index, keepLastShot = false) {
+  function loadLevel(index) {
     if (!systemList.length) return;
     game.currentLevelIndex = ((index % systemList.length) + systemList.length) % systemList.length;
     const sys = currentSystem();
@@ -241,24 +352,29 @@ export function createScene() {
     if (!env) return;
 
     levelState = 'aim';
-    aimAngle = sys.launch.defaultAngle ?? -0.45;
-    aimPower = sys.launch.defaultPower ?? 0.7;
-    if (!keepLastShot) lastShotPoints = null;
+    aimMode = 'orbit';
+    aimAngle = sys.launch.defaultAngle ?? -0.46;
+    aimPower = sys.launch.defaultPower ?? 0.72;
+    orbitAngle = sweetAngle - 0.9;
+    flightGrade = 'normal';
+    missCountInLevel = 0;
+    collectedInRun = 0;
+    crashTimer = 0;
+    trail = [];
+    shareHint = '';
+    unlockedFactText = '';
     probe = {
-      x: env.launch.x,
-      y: env.launch.y,
+      x: env.launch.x + Math.cos(orbitAngle) * env.launch.orbitR,
+      y: env.launch.y + Math.sin(orbitAngle) * env.launch.orbitR,
       vx: 0,
       vy: 0,
-      angle: aimAngle,
+      angle: orbitAngle + Math.PI / 2,
       fuel: sys.fuel ?? 1.0,
       maxFuel: sys.fuel ?? 1.0,
       portalCooldown: 0,
     };
-    trail = [];
-    collectedInRun = 0;
-    crashTimer = 0;
-    statusMsg = sys.hint || '向后拖拽蓄力瞄准 · 飞行中按住微调推进';
-    statusColor = '#7ef9ff';
+    statusMsg = sys.hint || '看准绿光点击弹射，或拖拽自定义蓄力';
+    statusColor = '#bae6fd';
     refreshPreview();
   }
 
@@ -266,43 +382,105 @@ export function createScene() {
     if (!env) return;
     const sys = env.sys;
     levelState = 'aim';
+    aimMode = 'orbit';
+    orbitAngle = sweetAngle - 0.85;
     for (let i = 0; i < env.stars.length; i++) env.stars[i].collected = false;
     collectedInRun = 0;
     trail = [];
+    flightGrade = 'normal';
     probe = {
-      x: env.launch.x,
-      y: env.launch.y,
+      x: env.launch.x + Math.cos(orbitAngle) * env.launch.orbitR,
+      y: env.launch.y + Math.sin(orbitAngle) * env.launch.orbitR,
       vx: 0,
       vy: 0,
-      angle: aimAngle,
+      angle: orbitAngle + Math.PI / 2,
       fuel: sys.fuel ?? 1.0,
       maxFuel: sys.fuel ?? 1.0,
       portalCooldown: 0,
     };
-    statusMsg = msg || sys.hint || '向后拖拽蓄力瞄准 · 飞行中按住微调推进';
-    statusColor = color || '#7ef9ff';
+    statusMsg = msg || sys.hint || '看准绿光点击弹射，或拖拽规划航线';
+    statusColor = color || '#bae6fd';
     refreshPreview();
   }
 
-  function launchProbe() {
+  function launchProbe(fromCustomDrag = false) {
     if (!env || levelState !== 'aim') return;
     const spd = speedFromPower(aimPower);
-    probe.x = env.launch.x;
-    probe.y = env.launch.y;
-    probe.vx = Math.cos(aimAngle) * spd;
-    probe.vy = Math.sin(aimAngle) * spd;
-    probe.angle = aimAngle;
+    let sx = env.launch.x;
+    let sy = env.launch.y;
+    let ang = aimAngle;
+
+    if (fromCustomDrag) {
+      // 拖拽自定义发射：按预判是否命中空间站判定完美/普通
+      const pred = predictTrajectory(sx, sy, Math.cos(ang) * spd, Math.sin(ang) * spd, env, 96, 0.023);
+      flightGrade = pred.willDock ? 'perfect' : 'normal';
+      launchTimingHint = pred.willDock ? '引力弹弓！' : '普通弹射';
+    } else {
+      const timing = evaluateLaunchTiming(orbitAngle, sweetAngle, 1);
+      flightGrade = timing.grade;
+      launchTimingHint = timing.timingHint;
+      let fireAngle = orbitAngle;
+      if (timing.grade === 'perfect') {
+        fireAngle = orbitAngle + normalizeAngleDiff(sweetAngle, orbitAngle) * 0.45;
+      }
+      sx = env.launch.x + Math.cos(fireAngle) * env.launch.orbitR;
+      sy = env.launch.y + Math.sin(fireAngle) * env.launch.orbitR;
+      ang = fireAngle + Math.PI / 2;
+    }
+
+    probe.x = sx;
+    probe.y = sy;
+    probe.vx = Math.cos(ang) * spd;
+    probe.vy = Math.sin(ang) * spd;
+    probe.angle = ang;
     probe.fuel = env.sys.fuel ?? 1.0;
     probe.maxFuel = env.sys.fuel ?? 1.0;
     probe.portalCooldown = 0;
-    lastShotPoints = preview.points.slice();
-    trail = [{ x: probe.x, y: probe.y, boost: false }];
+
+    trail = [{ x: probe.x, y: probe.y }];
     levelState = 'flying';
-    statusMsg = '探针加速航行中！按住屏幕任意区域启动微调推进';
-    statusColor = '#fde68a';
-    app.audio.playSfx('launch', 0.74);
+    lastFlyingTapAt = 0;
+
+    if (flightGrade === 'perfect') {
+      greenFlash = 1.0;
+      app.store.recordPerfect();
+      app.audio.playSfx('perfect', 0.78);
+      app.vibrate();
+      spawnParticles(probe.x, probe.y, '#4ade80', 14, 65, 185);
+      showPopup('引力弹弓！', '#4ade80', 1.2);
+      statusMsg = '完美切线！按住微推 · 双击重置';
+      statusColor = '#86efac';
+    } else if (flightGrade === 'normal') {
+      app.audio.playSfx('launch', 0.7);
+      app.vibrate();
+      spawnParticles(probe.x, probe.y, '#7dd3fc', 10, 50, 150);
+      showPopup('普通弹射', '#bae6fd', 0.85);
+      statusMsg = '飞行中 · 按住微推 · 双击重置';
+      statusColor = '#bae6fd';
+    } else {
+      app.audio.playSfx('fail', 0.56);
+      app.vibrate();
+      spawnParticles(probe.x, probe.y, '#f87171', 10, 50, 150);
+      showPopup(launchTimingHint, '#f87171', 1.05);
+      statusMsg = `${launchTimingHint} · 双击可立即重置`;
+      statusColor = '#fca5a5';
+    }
+  }
+
+  function triggerShareHighlight() {
+    shareHint = '已准备抖音文案：「这波引力弹弓太丝滑｜星轨弹射」';
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        navigator.clipboard.writeText(SHARE_CAPTION).catch(() => {});
+      }
+    } catch (_) {}
+    try {
+      if (typeof dy !== 'undefined' && typeof dy.shareAppMessage === 'function') {
+        dy.shareAppMessage({ title: SHARE_CAPTION });
+      }
+    } catch (_) {}
+    app.audio.playSfx('star', 0.65);
     app.vibrate();
-    spawnParticles(probe.x, probe.y, '#7ef9ff', 16, 70, 210);
   }
 
   function inRect(p, r) {
@@ -314,8 +492,9 @@ export function createScene() {
       app = hostApp;
       bgCache = app.createLayerCache();
       activePointer = null;
+      viewMode = 'play';
       layoutData = computeLayout();
-      loadLevel(game.currentLevelIndex, false);
+      loadLevel(game.currentLevelIndex);
     },
 
     unmount() {
@@ -338,11 +517,9 @@ export function createScene() {
         env = buildEnvironment(layoutData, !wasAim);
         if (env) {
           if (wasAim) {
-            probe.x = env.launch.x;
-            probe.y = env.launch.y;
             refreshPreview();
           } else if (levelState === 'flying' || levelState === 'crashed') {
-            resetProbeToLaunch('视口已切换，探针已归位重发', '#7ef9ff');
+            resetProbeToLaunch('视口已切换，探针已归位', '#bae6fd');
           }
         }
       }
@@ -350,79 +527,130 @@ export function createScene() {
 
     update(dt) {
       bgTime += dt;
+      if (greenFlash > 0) greenFlash = Math.max(0, greenFlash - dt * 2.2);
+      if (dockGlow > 0) dockGlow = Math.max(0, dockGlow - dt * 1.1);
+      if (popupTimer > 0) popupTimer = Math.max(0, popupTimer - dt);
       updateParticles(dt);
       if (!app || !env) return true;
+
+      if (levelState === 'cleared' || levelState === 'all-cleared') {
+        replayTime += dt;
+        return true;
+      }
+
+      if (viewMode === 'hangar') return true;
+
+      if (levelState === 'aim' && aimMode === 'orbit') {
+        orbitAngle += 1.08 * dt;
+        probe.x = env.launch.x + Math.cos(orbitAngle) * env.launch.orbitR;
+        probe.y = env.launch.y + Math.sin(orbitAngle) * env.launch.orbitR;
+        probe.angle = orbitAngle + Math.PI / 2;
+        refreshPreview();
+        return true;
+      }
 
       if (levelState === 'crashed') {
         crashTimer -= dt;
         if (crashTimer <= 0) {
-          resetProbeToLaunch('参考淡蓝上次星轨微调角度与推力！', '#bae6fd');
+          resetProbeToLaunch('看准绿光点击，或拖拽规划星轨', '#bae6fd');
         }
         return true;
       }
 
       if (levelState !== 'flying') return true;
 
-      const boostActive = activePointer && activePointer.mode === 'boost' && probe.fuel > 0;
-      const res = stepOrbitPhysics(probe, env, dt, { substeps: 4, boost: boostActive });
+      const boostActive = activePointer && activePointer.mode === 'boost' && activePointer.holdMs > 180 && probe.fuel > 0;
+      if (activePointer && activePointer.mode === 'boost') {
+        activePointer.holdMs += dt * 1000;
+      }
 
-      trail.push({ x: probe.x, y: probe.y, boost: Boolean(boostActive) });
+      const res = stepOrbitPhysics(probe, env, dt, { substeps: 4, boost: boostActive });
+      trail.push({ x: probe.x, y: probe.y, jump: Boolean(res.teleported) });
       if (trail.length > 72) trail.shift();
       if (boostActive) {
-        spawnThrusterParticle(probe.x, probe.y, probe.angle, '#ffd166');
-      } else if (Math.random() < 0.45) {
-        spawnThrusterParticle(probe.x, probe.y, probe.angle, '#38bdf8');
+        spawnThrusterParticle(probe.x, probe.y, probe.angle, '#fde047');
+      } else if (Math.random() < 0.35) {
+        const tc = flightGrade === 'fail' ? '#f87171' : '#38bdf8';
+        spawnThrusterParticle(probe.x, probe.y, probe.angle, tc);
       }
 
       if (res.teleported) {
         app.audio.playSfx('star', 0.65);
         app.vibrate();
-        spawnParticles(res.teleported.x, res.teleported.y, res.teleported.color, 18, 70, 210);
-        statusMsg = '虫洞折跃成功！继续引导探针入港';
+        spawnParticles(res.teleported.x, res.teleported.y, res.teleported.color, 12, 60, 170);
+        statusMsg = '虫洞折跃成功！继续引导入港';
         statusColor = res.teleported.color;
       }
 
       if (res.collectedStar) {
         collectedInRun += 1;
         app.store.addStardust(10);
-        app.audio.playSfx('star', 0.75);
+        app.audio.playSfx('star', 0.74);
         app.vibrate();
-        spawnParticles(res.collectedStar.x, res.collectedStar.y, '#ffd166', 16, 65, 190);
+        spawnParticles(res.collectedStar.x, res.collectedStar.y, '#fde047', 12, 55, 160);
       }
 
       if (res.status === 'docked') {
         const starsEarned = collectedInRun >= 3 ? 3 : collectedInRun >= 1 ? 2 : 1;
-        const dockBonus = 25 + starsEarned * 15;
+        const perfectBonus = flightGrade === 'perfect' ? 25 : 0;
+        const dockBonus = 30 + starsEarned * 15 + perfectBonus;
         lastEarnedStars = starsEarned;
         lastEarnedDust = dockBonus + collectedInRun * 10;
+        lastRunScore = lastEarnedDust * 10 + (missCountInLevel === 0 ? 150 : 0);
+
         app.store.addStardust(dockBonus);
+        app.store.recordDock(env.sys.planetCodexId);
         app.store.recordLevelStars(env.sys.id, starsEarned);
+        app.store.recordRunScore(lastRunScore);
+        if (collectedInRun >= 3) app.store.recordAchievement('all_stars');
+        if (missCountInLevel === 0) app.store.recordAchievement('zero_miss');
         app.store.saveProgress();
+
+        const codex = PLANET_CODEX.find((c) => c.id === env.sys.planetCodexId);
+        unlockedFactText = codex ? `${codex.name}：${codex.fact}` : '';
+
+        // 保存本局高光片段，供结算页自动循环回放
+        game.lastHighlight = {
+          systemName: env.sys.name,
+          grade: flightGrade === 'fail' ? 'normal' : flightGrade,
+          score: lastRunScore,
+          points: trail.slice(),
+          planets: env.planets.slice(),
+          station: env.station,
+          stars: env.stars.map((s) => ({ x: s.x, y: s.y })),
+          bounds: env.bounds,
+        };
+        replayTime = 0;
+
+        dockGlow = 1.0;
         app.audio.playSfx('dock', 0.8);
         app.vibrate();
-        spawnParticles(env.station.x, env.station.y, '#00f59b', 28, 90, 270);
-        spawnParticles(env.station.x, env.station.y, '#ffd166', 18, 60, 210);
+        spawnParticles(env.station.x, env.station.y, '#4ade80', 16, 75, 210);
 
         const isLast = game.currentLevelIndex >= systemList.length - 1;
         levelState = isLast && game.clearedCount >= systemList.length ? 'all-cleared' : 'cleared';
-        statusMsg = `成功停靠「${env.sys.name}」！获得 ${starsEarned} 星评价`;
-        statusColor = '#00f59b';
+        statusMsg = `停靠「${env.sys.name}」成功 · ${starsEarned} 星评价`;
+        statusColor = '#4ade80';
         activePointer = null;
       } else if (res.status !== 'flying') {
-        app.audio.playSfx('fail', 0.68);
+        missCountInLevel += 1;
+        flightGrade = 'fail';
+        app.audio.playSfx('fail', 0.65);
         app.vibrate();
-        spawnParticles(probe.x, probe.y, '#ff4d6d', 20, 70, 220);
+        spawnParticles(probe.x, probe.y, '#f87171', 14, 60, 180);
         levelState = 'crashed';
-        crashTimer = 0.95;
+        crashTimer = 0.85;
         activePointer = null;
-        if (res.status === 'crashed-planet') {
-          statusMsg = '坠入引力井！正在重置探针…';
-        } else if (res.status === 'crashed-asteroid') {
-          statusMsg = '撞击小行星带！正在重置探针…';
-        } else {
-          statusMsg = '偏离深空航道！正在重置探针…';
-        }
-        statusColor = '#fda4af';
+        const reason = launchTimingHint === '时机过早' || launchTimingHint === '时机过晚'
+          ? launchTimingHint
+          : res.status === 'crashed-planet'
+            ? '撞击行星 · 调整角度'
+            : res.status === 'crashed-asteroid'
+              ? '撞击陨石 · 调整角度'
+              : '偏离航道 · 调整时机';
+        showPopup(reason, '#f87171', 1.0);
+        statusMsg = `${reason} · 自动归位中`;
+        statusColor = '#fca5a5';
       }
 
       return true;
@@ -434,13 +662,41 @@ export function createScene() {
       if (!ld || !env) return;
 
       if (type === 'pointerdown') {
-        // 仅响应安全区 app.box 内起手，避开系统边缘与右下角声音键
-        if (!inRect(p, { left: ld.box.left, top: ld.box.top, width: ld.bw, height: ld.bh })) {
+        if (!inRect(p, { left: ld.box.left, top: ld.box.top, width: ld.bw, height: ld.bh })) return;
+
+        // 图鉴 / 涂装画布视图交互
+        if (viewMode === 'hangar') {
+          if (inRect(p, ld.hangarCloseBtn)) {
+            activePointer = { id: e.pointerId, mode: 'btn', target: 'close-hangar' };
+            return;
+          }
+          for (const sc of ld.skinCards) {
+            if (inRect(p, sc)) {
+              const r = app.store.selectOrUnlockSkin(sc.skin.id);
+              hangarMsg = r.msg;
+              app.audio.playSfx(r.ok ? 'star' : 'fail', 0.6);
+              app.vibrate();
+              return;
+            }
+          }
+          for (const tc of ld.trailCards) {
+            if (inRect(p, tc)) {
+              const r = app.store.selectOrUnlockTrail(tc.trail.id);
+              hangarMsg = r.msg;
+              app.audio.playSfx(r.ok ? 'star' : 'fail', 0.6);
+              app.vibrate();
+              return;
+            }
+          }
           return;
         }
 
-        // 通关/全通结算横幅按钮
+        // 结算页交互
         if (levelState === 'cleared' || levelState === 'all-cleared') {
+          if (inRect(p, ld.shareBtn)) {
+            activePointer = { id: e.pointerId, mode: 'btn', target: 'share' };
+            return;
+          }
           if (inRect(p, ld.replayBtn)) {
             activePointer = { id: e.pointerId, mode: 'btn', target: 'replay' };
             return;
@@ -451,9 +707,13 @@ export function createScene() {
           }
         }
 
-        // 顶部 HUD 按钮
-        if (ld.prevBtn && inRect(p, ld.prevBtn)) {
-          activePointer = { id: e.pointerId, mode: 'btn', target: 'prev' };
+        // 顶部功能键
+        if (inRect(p, ld.predictBtn)) {
+          activePointer = { id: e.pointerId, mode: 'btn', target: 'predict' };
+          return;
+        }
+        if (inRect(p, ld.hangarBtn)) {
+          activePointer = { id: e.pointerId, mode: 'btn', target: 'hangar' };
           return;
         }
         if (inRect(p, ld.resetBtn)) {
@@ -465,34 +725,40 @@ export function createScene() {
           return;
         }
 
-        // 星图操作区：瞄准拖拽 / 飞行微调推进
-        if (inRect(p, ld.arena)) {
-          if (levelState === 'aim') {
-            const nearProbe = Math.hypot(p.x - env.launch.x, p.y - env.launch.y) <= 185;
-            activePointer = {
-              id: e.pointerId,
-              mode: 'drag',
-              startX: p.x,
-              startY: p.y,
-              curX: p.x,
-              curY: p.y,
-              nearProbe,
-              moved: false,
-            };
+        if (!inRect(p, ld.arena)) return;
+
+        // 飞行中：防误触——单击不重置，500ms 内双击重置轨道；长按超过 180ms 启动微调推进
+        if (levelState === 'flying') {
+          const now = e.timeStamp || performance.now();
+          if (now - lastFlyingTapAt <= 500 && lastFlyingTapAt > 0) {
+            lastFlyingTapAt = 0;
+            activePointer = null;
+            resetProbeToLaunch('已双击重置轨道 · 看准绿光再次弹射', '#7dd3fc');
+            app.audio.playSfx('launch', 0.36);
             return;
           }
-          if (levelState === 'flying') {
-            activePointer = { id: e.pointerId, mode: 'boost' };
-            if (probe.fuel > 0) {
-              statusMsg = '微调推进器点火中！';
-              statusColor = '#ffd166';
-            }
-            return;
-          }
-          if (levelState === 'crashed') {
-            resetProbeToLaunch('探针已立即复位，继续弹射！', '#7ef9ff');
-            return;
-          }
+          lastFlyingTapAt = now;
+          activePointer = { id: e.pointerId, mode: 'boost', holdMs: 0 };
+          statusMsg = '飞行中：按住微推 · 快速双击重置轨道';
+          statusColor = '#fde047';
+          return;
+        }
+
+        if (levelState === 'crashed') {
+          resetProbeToLaunch();
+          return;
+        }
+
+        if (levelState === 'aim') {
+          activePointer = {
+            id: e.pointerId,
+            mode: 'aim',
+            startX: p.x,
+            startY: p.y,
+            curX: p.x,
+            curY: p.y,
+            moved: false,
+          };
         }
         return;
       }
@@ -500,56 +766,64 @@ export function createScene() {
       if (!activePointer || e.pointerId !== activePointer.id) return;
 
       if (type === 'pointermove') {
-        if (activePointer.mode === 'drag' && levelState === 'aim') {
+        if (activePointer.mode === 'aim' && levelState === 'aim') {
           activePointer.curX = p.x;
           activePointer.curY = p.y;
-          const dx = activePointer.nearProbe ? env.launch.x - p.x : activePointer.startX - p.x;
-          const dy = activePointer.nearProbe ? env.launch.y - p.y : activePointer.startY - p.y;
-          const dist = Math.hypot(dx, dy);
-          if (dist >= 14) {
+          const pullDx = activePointer.startX - p.x;
+          const pullDy = activePointer.startY - p.y;
+          const pullDist = Math.hypot(pullDx, pullDy);
+          if (pullDist > 22) {
             activePointer.moved = true;
-            aimAngle = Math.atan2(dy, dx);
-            aimPower = clamp((dist - 12) / 215, 0.14, 1.0);
+            aimMode = 'custom';
+            aimAngle = Math.atan2(pullDy, pullDx);
+            aimPower = clamp(pullDist / 230, 0.22, 1.0);
+            probe.x = env.launch.x;
+            probe.y = env.launch.y;
             probe.angle = aimAngle;
             refreshPreview();
-            const pct = Math.round(aimPower * 100);
-            statusMsg = preview.willDock
-              ? `推力 ${pct}% · 航道已锁定空间站！松手弹射`
-              : `推力 ${pct}% · 拖拽微调角度，松手弹射`;
-            statusColor = preview.willDock ? '#00f59b' : '#7ef9ff';
+            statusMsg = `自定义弹弓 · 推力 ${Math.round(aimPower * 100)}% · 松手发射`;
+            statusColor = preview.willDock ? '#4ade80' : '#bae6fd';
           }
         }
         return;
       }
 
       if (type === 'pointerup') {
-        const ptr = activePointer;
-        activePointer = null;
-
-        if (ptr.mode === 'btn') {
-          if (ptr.target === 'prev' && ld.prevBtn && inRect(p, ld.prevBtn)) {
-            loadLevel(game.currentLevelIndex - 1, false);
-            app.audio.playSfx('star', 0.45);
-          } else if (ptr.target === 'next' && inRect(p, ld.nextBtn)) {
-            loadLevel(game.currentLevelIndex + 1, false);
-            app.audio.playSfx('star', 0.45);
-          } else if (ptr.target === 'reset' && inRect(p, ld.resetBtn)) {
-            resetProbeToLaunch('已重置本关，向后拖拽蓄力弹射', '#7ef9ff');
-            app.audio.playSfx('launch', 0.4);
-          } else if (ptr.target === 'replay' && inRect(p, ld.replayBtn)) {
-            loadLevel(game.currentLevelIndex, false);
-            app.audio.playSfx('launch', 0.5);
-          } else if (ptr.target === 'advance' && inRect(p, ld.advanceBtn)) {
-            const nextIdx = levelState === 'all-cleared' ? 0 : game.currentLevelIndex + 1;
-            loadLevel(nextIdx, false);
-            app.audio.playSfx('star', 0.55);
+        if (activePointer.mode === 'btn') {
+          const t = activePointer.target;
+          activePointer = null;
+          if (t === 'close-hangar' && inRect(p, ld.hangarCloseBtn)) {
+            viewMode = 'play';
+          } else if (t === 'hangar' && inRect(p, ld.hangarBtn)) {
+            viewMode = 'hangar';
+            hangarMsg = '用星尘解锁飞船涂装与拖尾，停靠可解锁星球图鉴';
+          } else if (t === 'predict' && inRect(p, ld.predictBtn)) {
+            const on = app.store.togglePredictLine();
+            refreshPreview();
+            statusMsg = on ? '已开启预判虚线' : '已关闭预判虚线';
+            statusColor = '#bae6fd';
+          } else if (t === 'reset' && inRect(p, ld.resetBtn)) {
+            resetProbeToLaunch('轨道已重置 · 看准绿光弹射', '#bae6fd');
+          } else if (t === 'next' && inRect(p, ld.nextBtn)) {
+            loadLevel(game.currentLevelIndex + 1);
+          } else if (t === 'share' && inRect(p, ld.shareBtn)) {
+            triggerShareHighlight();
+          } else if (t === 'replay' && inRect(p, ld.replayBtn)) {
+            loadLevel(game.currentLevelIndex);
+          } else if (t === 'advance' && inRect(p, ld.advanceBtn)) {
+            loadLevel(levelState === 'all-cleared' ? 0 : game.currentLevelIndex + 1);
           }
           return;
         }
 
-        if (ptr.mode === 'drag' && levelState === 'aim') {
-          launchProbe();
+        if (activePointer.mode === 'aim' && levelState === 'aim') {
+          const wasDrag = activePointer.moved;
+          activePointer = null;
+          launchProbe(wasDrag);
+          return;
         }
+
+        activePointer = null;
         return;
       }
 
@@ -564,300 +838,475 @@ export function createScene() {
       const ch = app.canvas.height;
       const logicalW = Math.max(1, window.innerWidth || Math.round(cw / app.dpr));
       const logicalH = Math.max(1, window.innerHeight || Math.round(ch / app.dpr));
-
-      // 离屏缓存静态深空星图背景，保证横屏 60fps 流畅度
       if (bgCache) {
         bgCache.resize(logicalW, logicalH, app.dpr);
         if (bgCache.dirty) {
-          bgCache.render(
-            ctx,
-            (bctx) => {
-              drawSpaceBackground(bctx, bgCache.canvas.width, bgCache.canvas.height, 0, true);
-            },
-            null,
-            null,
-          );
+          bgCache.render(ctx, (bctx) => {
+            drawSpaceBackground(bctx, bgCache.canvas.width, bgCache.canvas.height, 0, true);
+          }, null, null);
         } else {
           bgCache.restore(ctx, null);
         }
       } else {
         drawSpaceBackground(ctx, cw, ch, bgTime, false);
       }
-
       if (!app.box) return;
-      const ld = layoutData || computeLayout();
-      if (!ld || !env) return;
 
+      const ld = layoutData || computeLayout();
       const font = app.font;
       app.applyDesignTransform(ctx);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
 
-      // 星图主舞台边框（科技感浅青细边）
-      const a = ld.arena;
-      ctx.fillStyle = 'rgba(7, 12, 32, 0.36)';
-      roundRect(ctx, a.left, a.top, a.width, a.height, 20);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.24)';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-
-      // 绘制虫洞配对与天体
-      for (let i = 0; i < env.wormholes.length; i++) {
-        drawWormholePair(ctx, env.wormholes[i], bgTime);
-      }
-      for (let i = 0; i < env.planets.length; i++) {
-        drawPlanet(ctx, env.planets[i], bgTime);
-      }
-      for (let i = 0; i < env.asteroids.length; i++) {
-        drawAsteroid(ctx, env.asteroids[i], bgTime);
-      }
-      for (let i = 0; i < env.stars.length; i++) {
-        drawStardust(ctx, env.stars[i], bgTime);
+      // 图鉴 / 涂装 / 成就整页画布
+      if (viewMode === 'hangar') {
+        renderHangar(ctx, ld, font);
+        return;
       }
 
-      // 发射基座 & 目标空间站
-      drawLaunchPad(ctx, env.launch.x, env.launch.y, bgTime);
-      drawStation(ctx, env.station, bgTime);
+      if (!env) return;
 
-      // 瞄准阶段：上次星轨幽灵参考线 + 当前实时物理预测星轨 + 弹弓拉伸线
-      if (levelState === 'aim') {
-        if (lastShotPoints && lastShotPoints.length > 0) {
-          drawTrajectory(ctx, lastShotPoints, { color: 'rgba(148, 163, 184, 0.55)', alpha: 0.45, radius: 2.6, step: 3 });
-        }
-        const trajColor = preview.willDock ? '#00f59b' : preview.willCrash ? '#fda4af' : '#7ef9ff';
-        drawTrajectory(ctx, preview.points, {
-          color: trajColor,
-          alpha: preview.willDock ? 0.96 : 0.82,
-          radius: preview.willDock ? 4.6 : 3.8,
-          step: 2,
-        });
-
-        // 弹弓蓄力拉力指示（拖拽时高亮，静止时显示短蓄力标尺）
-        const pullLen = 28 + aimPower * 124;
-        const backX = env.launch.x - Math.cos(aimAngle) * pullLen;
-        const backY = env.launch.y - Math.sin(aimAngle) * pullLen;
-        const dragging = activePointer && activePointer.mode === 'drag';
-        ctx.strokeStyle = dragging ? '#ffd166' : 'rgba(126, 249, 255, 0.55)';
-        ctx.lineWidth = dragging ? 4 : 2.5;
-        ctx.beginPath();
-        ctx.moveTo(env.launch.x, env.launch.y);
-        ctx.lineTo(backX, backY);
-        ctx.stroke();
-
-        ctx.fillStyle = dragging ? '#ffd166' : '#38bdf8';
-        ctx.beginPath();
-        ctx.arc(backX, backY, dragging ? 10 : 6.5, 0, Math.PI * 2);
-        ctx.fill();
-
-        // 发射台推力百分比标签
-        const pct = Math.round(aimPower * 100);
-        ctx.fillStyle = dragging ? '#ffd166' : '#bae6fd';
-        app.drawFittedText(ctx, `推力 ${pct}%`, env.launch.x, env.launch.y + 44, 128, 24, {
-          fontSize: 20,
-          minFontSize: 15,
-          fontWeight: '700',
-          fontFamily: font,
-        });
-      } else {
-        drawTrail(ctx, trail);
-      }
-
-      // 探针本体
-      if (levelState !== 'crashed') {
-        const thrusting = levelState === 'flying' && activePointer?.mode === 'boost' && probe.fuel > 0;
-        drawProbe(ctx, probe.x, probe.y, probe.angle, levelState === 'flying' ? true : thrusting, bgTime);
-      }
-
-      drawParticles(ctx);
-
-      // 顶部 HUD 信息胶囊（左侧）
+      // 顶部圆角半透科技风 HUD
       const ip = ld.infoPill;
-      ctx.fillStyle = 'rgba(12, 20, 48, 0.88)';
+      ctx.fillStyle = 'rgba(13, 27, 51, 0.72)';
       roundRect(ctx, ip.left, ip.top, ip.width, ip.height, 20);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = 'rgba(125, 211, 252, 0.32)';
+      ctx.lineWidth = 1.6;
       ctx.stroke();
 
       const sysNum = String(game.currentLevelIndex + 1).padStart(2, '0');
-      const sysTotal = String(systemList.length).padStart(2, '0');
-      const bestOnThis = game.levelStars[env.sys.id] || 0;
-      const starMarks = '★'.repeat(bestOnThis) + '☆'.repeat(3 - bestOnThis);
-      ctx.fillStyle = '#7ef9ff';
-      app.drawFittedText(
-        ctx,
-        `星系 ${sysNum}/${sysTotal} · ${env.sys.name}  ${starMarks}`,
-        ip.left + ip.width / 2,
-        ip.top + 28,
-        ip.width - 24,
-        32,
-        { fontSize: 24, minFontSize: 16, fontWeight: '700', fontFamily: font },
-      );
+      const curStars = game.levelStars[env.sys.id] || 0;
+      const starIcons = '★'.repeat(curStars) + '☆'.repeat(3 - curStars);
+      ctx.fillStyle = '#f1f5f9';
+      app.drawFittedText(ctx, `${sysNum}/${systemList.length} ${env.sys.name}  ${starIcons}`, ip.left + ip.width / 2, ip.top + 30, ip.width - 20, 32, {
+        fontSize: 23,
+        minFontSize: 16,
+        fontWeight: '700',
+        fontFamily: font,
+      });
+      ctx.fillStyle = '#93c5fd';
+      app.drawFittedText(ctx, `星尘 ✦${game.totalStardust} · 停靠 ${game.dockCount} · ${env.sys.sector || ''}`, ip.left + ip.width / 2, ip.top + 63, ip.width - 20, 26, {
+        fontSize: 18,
+        minFontSize: 14,
+        fontFamily: font,
+      });
 
-      ctx.fillStyle = '#e2f4ff';
-      app.drawFittedText(
-        ctx,
-        `星尘 ✦ ${game.totalStardust}   总星数 ★ ${totalStarsEarned()}/${systemList.length * 3}   通关 ${game.clearedCount}/${systemList.length}`,
-        ip.left + ip.width / 2,
-        ip.top + 62,
-        ip.width - 24,
-        28,
-        { fontSize: 20, minFontSize: 14, fontFamily: font },
-      );
-
-      // 顶部 HUD 中央遥测/燃料胶囊
+      // 中间状态 / 燃料胶囊
       if (ld.telemetryPill) {
         const tp = ld.telemetryPill;
-        ctx.fillStyle = 'rgba(12, 20, 48, 0.86)';
+        ctx.fillStyle = 'rgba(13, 27, 51, 0.68)';
         roundRect(ctx, tp.left, tp.top, tp.width, tp.height, 20);
         ctx.fill();
-        ctx.strokeStyle = levelState === 'flying' ? '#ffd166' : 'rgba(126, 249, 255, 0.35)';
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = 'rgba(125, 211, 252, 0.24)';
+        ctx.lineWidth = 1.4;
         ctx.stroke();
 
         if (levelState === 'flying') {
-          const fuelRatio = probe.maxFuel > 0 ? clamp(probe.fuel / probe.maxFuel, 0, 1) : 0;
-          ctx.fillStyle = '#ffd166';
-          app.drawFittedText(
-            ctx,
-            fuelRatio > 0 ? '按住星图喷射微调推进' : '推进燃料耗尽 · 惯性滑行',
-            tp.left + tp.width / 2,
-            tp.top + 26,
-            tp.width - 24,
-            26,
-            { fontSize: 20, minFontSize: 15, fontWeight: '700', fontFamily: font },
-          );
-          const barW = tp.width - 40;
-          const barX = tp.left + 20;
-          const barY = tp.top + 52;
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
-          roundRect(ctx, barX, barY, barW, 16, 8);
+          const fuelPct = probe.maxFuel > 0 ? clamp(probe.fuel / probe.maxFuel, 0, 1) : 0;
+          ctx.fillStyle = '#fde047';
+          app.drawFittedText(ctx, `微推燃料 ${Math.round(fuelPct * 100)}% · 双击重置`, tp.left + tp.width / 2, tp.top + 26, tp.width - 20, 26, {
+            fontSize: 19,
+            minFontSize: 14,
+            fontWeight: '700',
+            fontFamily: font,
+          });
+          const barW = tp.width - 44;
+          const barX = tp.left + 22;
+          const barY = tp.top + 54;
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+          roundRect(ctx, barX, barY, barW, 14, 7);
           ctx.fill();
-          ctx.fillStyle = fuelRatio > 0.28 ? '#00f59b' : '#ff4d6d';
-          if (fuelRatio > 0.01) {
-            roundRect(ctx, barX, barY, Math.max(12, barW * fuelRatio), 16, 8);
-            ctx.fill();
-          }
+          ctx.fillStyle = fuelPct > 0.25 ? '#38bdf8' : '#f87171';
+          roundRect(ctx, barX, barY, Math.max(fuelPct > 0 ? 8 : 0, barW * fuelPct), 14, 7);
+          ctx.fill();
         } else {
-          ctx.fillStyle = '#fde68a';
-          app.drawFittedText(ctx, env.sys.subtitle || '引力弹弓航道', tp.left + tp.width / 2, tp.top + 26, tp.width - 24, 26, {
-            fontSize: 20,
+          ctx.fillStyle = '#f1f5f9';
+          app.drawFittedText(ctx, env.sys.subtitle || '引力弹弓规划', tp.left + tp.width / 2, tp.top + 28, tp.width - 20, 28, {
+            fontSize: 21,
             minFontSize: 15,
             fontWeight: '700',
             fontFamily: font,
           });
           ctx.fillStyle = statusColor;
-          app.drawFittedText(ctx, statusMsg, tp.left + tp.width / 2, tp.top + 60, tp.width - 24, 30, {
-            fontSize: 19,
-            minFontSize: 14,
+          app.drawFittedText(ctx, statusMsg, tp.left + tp.width / 2, tp.top + 61, tp.width - 20, 24, {
+            fontSize: 17,
+            minFontSize: 13,
             fontFamily: font,
           });
         }
       }
 
-      // 顶部 HUD 右侧按钮组（上一关 / 重飞 / 下一关，尺寸均 >= 88）
-      drawHudButton(ctx, ld.prevBtn, '上一关', '#1e293b', '#38bdf8', activePointer?.target === 'prev', font);
-      drawHudButton(ctx, ld.resetBtn, '重飞', '#1e293b', '#ffd166', activePointer?.target === 'reset', font);
-      drawHudButton(ctx, ld.nextBtn, '下一关', '#1d4ed8', '#7ef9ff', activePointer?.target === 'next', font);
+      // 顶部 4 个圆角半透科技风按钮（明确区分普通按钮与主操作按钮）
+      drawHudButton(ctx, ld.predictBtn, game.showPredictLine ? '预判:开' : '预判:关', game.showPredictLine ? '#7dd3fc' : '#94a3b8', false, font);
+      drawHudButton(ctx, ld.hangarBtn, '涂装/图鉴', '#fde047', false, font);
+      drawHudButton(ctx, ld.resetBtn, '重置', '#bae6fd', false, font);
+      drawHudButton(ctx, ld.nextBtn, '下一关', '#ffffff', true, font);
 
-      // 局内通关 / 全星域通关结算横幅（纯画布绘制，无系统弹窗）
-      if (levelState === 'cleared' || levelState === 'all-cleared') {
-        const b = ld.banner;
-        ctx.fillStyle = 'rgba(7, 11, 30, 0.94)';
-        roundRect(ctx, b.left, b.top, b.width, b.height, 28);
-        ctx.fill();
-        ctx.strokeStyle = levelState === 'all-cleared' ? '#ffd166' : '#00f59b';
-        ctx.lineWidth = 3.5;
+      // 星图区极淡边框
+      const a = ld.arena;
+      ctx.strokeStyle = 'rgba(125, 211, 252, 0.14)';
+      ctx.lineWidth = 1.5;
+      roundRect(ctx, a.left, a.top, a.width, a.height, 22);
+      ctx.stroke();
+
+      // 虫洞与陨石
+      for (let i = 0; i < env.wormholes.length; i++) drawWormholePair(ctx, env.wormholes[i], bgTime);
+      for (let i = 0; i < env.asteroids.length; i++) drawAsteroid(ctx, env.asteroids[i], bgTime);
+
+      // 发射母星与绿光窗口
+      const inGreen = levelState === 'aim' && aimMode === 'orbit' && Math.abs(normalizeAngleDiff(orbitAngle, sweetAngle)) <= PERFECT_WINDOW_RAD;
+      drawGreenWindow(ctx, env.launch.x, env.launch.y, env.launch.orbitR, sweetAngle, bgTime, inGreen, greenFlash);
+      drawPlanet(ctx, env.homePlanet, bgTime);
+
+      // 预判虚线
+      if (levelState === 'aim' && game.showPredictLine && preview.points.length > 0) {
+        drawTrajectory(ctx, preview.points, {
+          color: inGreen || preview.willDock ? '#86efac' : '#bae6fd',
+          alpha: inGreen || preview.willDock ? 0.65 : 0.36,
+          radius: 3.0,
+          step: 2,
+        });
+      }
+
+      // 拖拽弹弓拉绳指示
+      if (levelState === 'aim' && aimMode === 'custom' && activePointer && activePointer.mode === 'aim' && activePointer.moved) {
+        const pullLen = clamp(aimPower * 120, 28, 120);
+        const tailX = env.launch.x - Math.cos(aimAngle) * pullLen;
+        const tailY = env.launch.y - Math.sin(aimAngle) * pullLen;
+        ctx.strokeStyle = '#7dd3fc';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(env.launch.x, env.launch.y);
+        ctx.lineTo(tailX, tailY);
         ctx.stroke();
+        ctx.fillStyle = '#bae6fd';
+        ctx.beginPath();
+        ctx.arc(tailX, tailY, 7, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
-        const isGrand = levelState === 'all-cleared';
-        ctx.fillStyle = isGrand ? '#ffd166' : '#00f59b';
-        app.drawFittedText(
-          ctx,
-          isGrand ? '✦ 全星域通关 · 引力逃逸大师 ✦' : `停靠成功 · ${env.sys.name}`,
-          ld.cx,
-          b.top + 52,
-          b.width - 48,
-          44,
-          { fontSize: 34, minFontSize: 22, fontWeight: '700', fontFamily: font },
-        );
+      // 引力行星、星星与空间站
+      for (let i = 0; i < env.planets.length; i++) drawPlanet(ctx, env.planets[i], bgTime);
+      for (let i = 0; i < env.stars.length; i++) drawStardust(ctx, env.stars[i], bgTime);
+      drawStation(ctx, env.station, bgTime, dockGlow);
 
-        // 3 颗评价星章
-        const starY = b.top + 114;
-        for (let i = 0; i < 3; i++) {
-          const sx = ld.cx + (i - 1) * 68;
-          const lit = i < lastEarnedStars;
-          ctx.fillStyle = lit ? '#ffd166' : 'rgba(148, 163, 184, 0.25)';
-          ctx.beginPath();
-          for (let k = 0; k < 10; k++) {
-            const ang = -Math.PI / 2 + (Math.PI * k) / 5;
-            const rad = k % 2 === 0 ? 24 : 10;
-            const px = sx + Math.cos(ang) * rad;
-            const py = starY + Math.sin(ang) * rad;
-            if (k === 0) ctx.moveTo(px, py);
-            else ctx.lineTo(px, py);
-          }
-          ctx.closePath();
-          ctx.fill();
-          if (lit) {
-            ctx.strokeStyle = '#fffbeb';
-            ctx.lineWidth = 2;
-            ctx.stroke();
-          }
-        }
+      // 飞行拖尾与飞船
+      if (levelState === 'flying' || levelState === 'crashed' || levelState === 'cleared') {
+        drawTrail(ctx, trail, flightGrade);
+      }
+      if (levelState !== 'crashed') {
+        const boostNow = activePointer && activePointer.mode === 'boost' && activePointer.holdMs > 180 && probe.fuel > 0;
+        drawProbe(ctx, probe.x, probe.y, probe.angle, levelState === 'flying' || boostNow, bgTime, inGreen);
+      }
 
-        ctx.fillStyle = '#e0f2fe';
-        app.drawFittedText(
-          ctx,
-          `本次收获 +${lastEarnedDust} 星尘 · 累计 星尘 ✦ ${game.totalStardust}`,
-          ld.cx,
-          b.top + 172,
-          b.width - 48,
-          32,
-          { fontSize: 24, minFontSize: 17, fontWeight: '700', fontFamily: font },
-        );
+      drawParticles(ctx);
 
-        ctx.fillStyle = 'rgba(203, 213, 225, 0.88)';
-        app.drawFittedText(
-          ctx,
-          `全星图进度：已通关 ${game.clearedCount}/${systemList.length} 星系 · 总星数 ★ ${totalStarsEarned()}/${systemList.length * 3}`,
-          ld.cx,
-          b.top + 208,
-          b.width - 48,
-          28,
-          { fontSize: 20, minFontSize: 15, fontFamily: font },
-        );
+      // 浮现分级反馈文字
+      if (popupTimer > 0 && popupText) {
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, popupTimer * 2.2);
+        ctx.fillStyle = popupColor;
+        app.drawFittedText(ctx, popupText, ld.cx, a.top + 54, 460, 54, {
+          fontSize: 42,
+          minFontSize: 28,
+          fontWeight: '700',
+          fontFamily: font,
+        });
+        ctx.restore();
+      }
 
-        drawHudButton(ctx, ld.replayBtn, '重飞本关', '#1e293b', '#38bdf8', activePointer?.target === 'replay', font);
-        drawHudButton(
-          ctx,
-          ld.advanceBtn,
-          isGrand ? '重新启航' : '下一星系',
-          '#059669',
-          '#00f59b',
-          activePointer?.target === 'advance',
-          font,
-        );
+      // 结算画布（含本局完美弹射高光循环回放 + 预设抖音分享文案）
+      if (levelState === 'cleared' || levelState === 'all-cleared') {
+        renderSettlement(ctx, ld, font);
       }
     },
   };
 
-  function drawHudButton(ctx, rect, label, fill, stroke, pressed, font) {
-    if (!rect) return;
-    const dy = pressed ? 3 : 0;
-    ctx.fillStyle = fill;
-    roundRect(ctx, rect.left, rect.top + dy, rect.width, rect.height - dy, 20);
+  function drawHudButton(ctx, rect, label, textColor, primary, font) {
+    ctx.fillStyle = primary ? 'rgba(14, 116, 164, 0.82)' : 'rgba(15, 28, 51, 0.65)';
+    roundRect(ctx, rect.left, rect.top, rect.width, rect.height, 20);
     ctx.fill();
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = pressed ? 3.5 : 2.5;
+    ctx.strokeStyle = primary ? '#7dd3fc' : 'rgba(125, 211, 252, 0.32)';
+    ctx.lineWidth = primary ? 2.4 : 1.5;
     ctx.stroke();
-    ctx.fillStyle = '#ffffff';
-    app.drawFittedText(ctx, label, rect.left + rect.width / 2, rect.top + dy + (rect.height - dy) / 2, rect.width - 16, 40, {
-      fontSize: 25,
+    ctx.fillStyle = textColor;
+    app.drawFittedText(ctx, label, rect.left + rect.width / 2, rect.top + rect.height / 2, rect.width - 14, 34, {
+      fontSize: 22,
+      minFontSize: 15,
+      fontWeight: primary ? '700' : '600',
+      fontFamily: font,
+    });
+  }
+
+  function renderSettlement(ctx, ld, font) {
+    const b = ld.banner;
+    ctx.fillStyle = 'rgba(9, 18, 35, 0.92)';
+    roundRect(ctx, b.left, b.top, b.width, b.height, 28);
+    ctx.fill();
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
+
+    // 左侧：本局高光弧线自动循环回放框
+    const boxX = b.left + 24;
+    const boxY = b.top + 24;
+    const boxW = Math.floor(b.width * 0.42);
+    const boxH = b.height - 134;
+    ctx.fillStyle = '#091223';
+    roundRect(ctx, boxX, boxY, boxW, boxH, 18);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(125, 211, 252, 0.35)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    const hl = game.lastHighlight;
+    if (hl && hl.points && hl.points.length > 2 && hl.bounds) {
+      const bw = Math.max(1, hl.bounds.right - hl.bounds.left);
+      const bh = Math.max(1, hl.bounds.bottom - hl.bounds.top);
+      const mapPt = (x, y) => ({
+        x: boxX + 16 + ((x - hl.bounds.left) / bw) * (boxW - 32),
+        y: boxY + 26 + ((y - hl.bounds.top) / bh) * (boxH - 42),
+      });
+
+      // 微缩星球与空间站
+      for (const pl of hl.planets || []) {
+        const mp = mapPt(pl.x, pl.y);
+        ctx.fillStyle = pl.color || '#d99b43';
+        ctx.beginPath();
+        ctx.arc(mp.x, mp.y, Math.max(6, pl.r * 0.25), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (hl.station) {
+        const ms = mapPt(hl.station.x, hl.station.y);
+        ctx.strokeStyle = '#4ade80';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(ms.x, ms.y, 9, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // 循环播放高光弧线
+      const prog = (replayTime % 2.2) / 2.2;
+      const count = Math.max(2, Math.floor(prog * hl.points.length));
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      for (let i = 0; i < count; i++) {
+        const mp = mapPt(hl.points[i].x, hl.points[i].y);
+        if (i === 0 || hl.points[i].jump) ctx.moveTo(mp.x, mp.y);
+        else ctx.lineTo(mp.x, mp.y);
+      }
+      ctx.stroke();
+      const head = mapPt(hl.points[count - 1].x, hl.points[count - 1].y);
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(head.x, head.y, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.fillStyle = '#86efac';
+    app.drawFittedText(ctx, '● 本局高光自动回放', boxX + boxW / 2, boxY + 14, boxW - 16, 22, {
+      fontSize: 16,
+      minFontSize: 13,
+      fontFamily: font,
+    });
+
+    // 右侧：三星评价、得分记录、星球科普短句与预设抖音文案
+    const rx = boxX + boxW + 24;
+    const rw = b.left + b.width - rx - 24;
+    const rcx = rx + rw / 2;
+
+    ctx.fillStyle = '#4ade80';
+    app.drawFittedText(
+      ctx,
+      levelState === 'all-cleared' ? '全星系制霸！' : `停靠「${env.sys.name}」成功`,
+      rcx,
+      b.top + 48,
+      rw,
+      40,
+      { fontSize: 32, minFontSize: 22, fontWeight: '700', fontFamily: font },
+    );
+
+    ctx.fillStyle = '#fde047';
+    app.drawFittedText(ctx, '★'.repeat(lastEarnedStars) + '☆'.repeat(3 - lastEarnedStars), rcx, b.top + 96, rw, 44, {
+      fontSize: 40,
+      minFontSize: 28,
+      fontFamily: font,
+    });
+
+    ctx.fillStyle = '#f1f5f9';
+    app.drawFittedText(ctx, `本局 ${lastRunScore} 分 · 最高 ${game.bestRunScore} 分 · 星尘 +${lastEarnedDust}`, rcx, b.top + 144, rw, 30, {
+      fontSize: 21,
+      minFontSize: 15,
+      fontFamily: font,
+    });
+
+    if (unlockedFactText) {
+      ctx.fillStyle = '#bae6fd';
+      app.drawFittedText(ctx, `图鉴 · ${unlockedFactText}`, rcx, b.top + 188, rw, 44, {
+        fontSize: 17,
+        minFontSize: 13,
+        fontFamily: font,
+        maxLines: 2,
+      });
+    }
+
+    // 预设抖音分享文案条
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+    roundRect(ctx, rx, b.top + 224, rw, 54, 14);
+    ctx.fill();
+    ctx.fillStyle = '#e0f2fe';
+    app.drawFittedText(ctx, shareHint || `抖音文案：“${SHARE_CAPTION}”`, rcx, b.top + 251, rw - 16, 42, {
+      fontSize: 17,
+      minFontSize: 13,
+      fontFamily: font,
+      maxLines: 2,
+    });
+
+    // 底部 3 个操作按钮
+    drawHudButton(ctx, ld.shareBtn, '保存高光文案', '#fde047', false, font);
+    drawHudButton(ctx, ld.replayBtn, '重飞刷分', '#bae6fd', false, font);
+    drawHudButton(ctx, ld.advanceBtn, levelState === 'all-cleared' ? '重新启航' : '下一星系', '#ffffff', true, font);
+  }
+
+  function renderHangar(ctx, ld, font) {
+    const a = ld.arena;
+    // 顶部标题条
+    ctx.fillStyle = '#f1f5f9';
+    app.drawFittedText(ctx, `太空机库 · 星尘 ✦${game.totalStardust} · 成就 ${game.achievements.length}/${ACHIEVEMENTS.length}`, ld.box.left + (ld.bw - 170) / 2, ld.box.top + 46, ld.bw - 190, 40, {
+      fontSize: 28,
       minFontSize: 18,
       fontWeight: '700',
       fontFamily: font,
+    });
+    drawHudButton(ctx, ld.hangarCloseBtn, '返回星图', '#ffffff', true, font);
+
+    // 左侧：飞船皮肤 + 拖尾样式
+    ctx.fillStyle = '#7dd3fc';
+    app.drawFittedText(ctx, '飞船涂装（点击解锁 / 装备）', a.left + 160, a.top + 18, 320, 26, {
+      fontSize: 20,
+      minFontSize: 15,
+      fontWeight: '700',
+      fontFamily: font,
+    });
+
+    for (const sc of ld.skinCards) {
+      const unlocked = game.unlockedSkins.includes(sc.skin.id);
+      const equipped = game.activeSkin === sc.skin.id;
+      ctx.fillStyle = equipped ? 'rgba(56, 189, 248, 0.24)' : 'rgba(13, 27, 51, 0.72)';
+      roundRect(ctx, sc.left, sc.top, sc.width, sc.height, 18);
+      ctx.fill();
+      ctx.strokeStyle = equipped ? '#4ade80' : 'rgba(125, 211, 252, 0.3)';
+      ctx.lineWidth = equipped ? 2.5 : 1.5;
+      ctx.stroke();
+
+      ctx.fillStyle = sc.skin.rim;
+      ctx.beginPath();
+      ctx.arc(sc.left + 28, sc.top + sc.height / 2, 12, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#f1f5f9';
+      app.drawFittedText(ctx, sc.skin.name, sc.left + sc.width / 2 + 12, sc.top + 32, sc.width - 56, 28, {
+        fontSize: 21,
+        minFontSize: 15,
+        fontWeight: '700',
+        fontFamily: font,
+      });
+      ctx.fillStyle = equipped ? '#4ade80' : unlocked ? '#bae6fd' : '#fde047';
+      app.drawFittedText(ctx, equipped ? '已装备' : unlocked ? '点击装备' : `✦ ${sc.skin.cost} 解锁`, sc.left + sc.width / 2 + 12, sc.top + 64, sc.width - 56, 24, {
+        fontSize: 17,
+        minFontSize: 13,
+        fontFamily: font,
+      });
+    }
+
+    ctx.fillStyle = '#7dd3fc';
+    app.drawFittedText(ctx, '轨迹拖尾样式', a.left + 110, a.top + 266, 220, 26, {
+      fontSize: 20,
+      minFontSize: 15,
+      fontWeight: '700',
+      fontFamily: font,
+    });
+
+    for (const tc of ld.trailCards) {
+      const unlocked = game.unlockedTrails.includes(tc.trail.id);
+      const equipped = game.activeTrail === tc.trail.id;
+      ctx.fillStyle = equipped ? 'rgba(56, 189, 248, 0.24)' : 'rgba(13, 27, 51, 0.72)';
+      roundRect(ctx, tc.left, tc.top, tc.width, tc.height, 18);
+      ctx.fill();
+      ctx.strokeStyle = equipped ? '#4ade80' : 'rgba(125, 211, 252, 0.3)';
+      ctx.lineWidth = equipped ? 2.5 : 1.5;
+      ctx.stroke();
+
+      ctx.fillStyle = '#f1f5f9';
+      app.drawFittedText(ctx, tc.trail.name, tc.left + tc.width / 2, tc.top + 32, tc.width - 14, 28, {
+        fontSize: 19,
+        minFontSize: 14,
+        fontWeight: '700',
+        fontFamily: font,
+      });
+      ctx.fillStyle = equipped ? '#4ade80' : unlocked ? '#bae6fd' : '#fde047';
+      app.drawFittedText(ctx, equipped ? '使用中' : unlocked ? '切换' : `✦ ${tc.trail.cost}`, tc.left + tc.width / 2, tc.top + 64, tc.width - 14, 24, {
+        fontSize: 16,
+        minFontSize: 13,
+        fontFamily: font,
+      });
+    }
+
+    if (hangarMsg) {
+      ctx.fillStyle = '#86efac';
+      app.drawFittedText(ctx, hangarMsg, a.left + 260, a.top + 408, 520, 28, {
+        fontSize: 18,
+        minFontSize: 14,
+        fontFamily: font,
+      });
+    }
+
+    // 右侧：星球图鉴科普短句 + 成就徽章
+    const cr = ld.codexRect;
+    ctx.fillStyle = 'rgba(13, 27, 51, 0.68)';
+    roundRect(ctx, cr.left, cr.top, cr.width, cr.height, 20);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(125, 211, 252, 0.28)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.fillStyle = '#fde047';
+    app.drawFittedText(ctx, `星球图鉴（已解锁 ${game.unlockedCodex.length}/${PLANET_CODEX.length}）`, cr.left + cr.width / 2, cr.top + 24, cr.width - 24, 26, {
+      fontSize: 20,
+      minFontSize: 15,
+      fontWeight: '700',
+      fontFamily: font,
+    });
+
+    const rowH = Math.min(38, Math.floor((cr.height - 96) / PLANET_CODEX.length));
+    for (let i = 0; i < PLANET_CODEX.length; i++) {
+      const p = PLANET_CODEX[i];
+      const ok = game.unlockedCodex.includes(p.id);
+      const ry = cr.top + 52 + i * rowH;
+      ctx.fillStyle = ok ? p.color : '#334155';
+      ctx.beginPath();
+      ctx.arc(cr.left + 28, ry, 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = ok ? '#f1f5f9' : '#64748b';
+      const line = ok ? `${p.name}：${p.fact}` : `${p.name}（停靠对应星区解锁科普）`;
+      app.drawFittedText(ctx, line, cr.left + cr.width / 2 + 16, ry, cr.width - 60, rowH - 6, {
+        fontSize: 15,
+        minFontSize: 12,
+        fontFamily: font,
+      });
+    }
+
+    // 成就条
+    const achY = cr.top + cr.height - 26;
+    const achText = ACHIEVEMENTS.map((ac) => (game.achievements.includes(ac.id) ? `★${ac.name}` : `☆${ac.name}`)).join('  ');
+    ctx.fillStyle = '#bae6fd';
+    app.drawFittedText(ctx, achText, cr.left + cr.width / 2, achY, cr.width - 24, 34, {
+      fontSize: 16,
+      minFontSize: 12,
+      fontFamily: font,
+      maxLines: 2,
     });
   }
 }

@@ -2,7 +2,14 @@
 import { createAudio } from './audio.js';
 import { createCloudProgress } from './cloud-progress.js';
 import { createLayerCache } from './layer-cache.js';
-import { game, recalcClearedCount } from './orbit.js';
+import {
+  PLANET_CODEX,
+  SHIP_SKINS,
+  TRAIL_STYLES,
+  game,
+  recalcClearedCount,
+  unlockUnique,
+} from './orbit.js';
 import { pointerToCanvasUV } from './pointer-coordinates.js';
 import { centeredBand, drawFittedText, isPointInteractive, placeCenteredHitbox, resolveSafeRegions, safeBox } from './safe-layout.js';
 import { createScene as createFeedScene } from './scenes/feed.js';
@@ -10,7 +17,7 @@ import { createScene as createFeedScene } from './scenes/feed.js';
 const ready = dy.deferFeedReady();
 const requestDetail = () => dy.enterDetail();
 
-const TITLE = '星轨弹射：引力逃逸';
+const TITLE = '星轨弹射';
 const PORTRAIT_W = 720;
 const PORTRAIT_H = 1560;
 const LANDSCAPE_W = 1560;
@@ -107,25 +114,74 @@ function layoutBox(resolved = regions, scene = wanted) {
   });
 }
 
-// 音频（包内 44.1kHz MP3，Feed 可见即尝试播放 BGM，不阻塞首屏）
+// 音频（包内 44.1kHz MP3，新增清脆完美切线弹射音效）
 const audio = createAudio({
   bgm: 'assets/bgm.mp3',
   launch: 'assets/launch.mp3',
+  perfect: 'assets/perfect.mp3',
   star: 'assets/star.mp3',
   dock: 'assets/dock.mp3',
   fail: 'assets/fail.mp3',
 });
 
-// 云存档：累计星尘 + 各星系星级通关记录
+// 云存档：星尘积分、最高分、停靠计数、星级、皮肤/拖尾、星球图鉴、成就与预判线开关
 const cloud = createCloudProgress(
   () => ({
     totalStardust: game.totalStardust,
+    bestRunScore: game.bestRunScore,
+    dockCount: game.dockCount,
+    perfectCount: game.perfectCount,
     levelStars: game.levelStars,
+    showPredictLine: game.showPredictLine,
+    activeSkin: game.activeSkin,
+    unlockedSkins: game.unlockedSkins,
+    activeTrail: game.activeTrail,
+    unlockedTrails: game.unlockedTrails,
+    unlockedCodex: game.unlockedCodex,
+    achievements: game.achievements,
   }),
   (record) => {
     if (!record || typeof record !== 'object') throw new Error('无效云存档');
     if (Number.isSafeInteger(record.totalStardust) && record.totalStardust > game.totalStardust) {
       game.totalStardust = record.totalStardust;
+    }
+    if (Number.isSafeInteger(record.bestRunScore) && record.bestRunScore > game.bestRunScore) {
+      game.bestRunScore = record.bestRunScore;
+    }
+    if (Number.isSafeInteger(record.dockCount) && record.dockCount > game.dockCount) {
+      game.dockCount = record.dockCount;
+    }
+    if (Number.isSafeInteger(record.perfectCount) && record.perfectCount > game.perfectCount) {
+      game.perfectCount = record.perfectCount;
+    }
+    if (typeof record.showPredictLine === 'boolean') {
+      game.showPredictLine = record.showPredictLine;
+    }
+    if (Array.isArray(record.unlockedSkins)) {
+      for (const id of record.unlockedSkins) {
+        if (SHIP_SKINS.some((s) => s.id === id)) unlockUnique(game.unlockedSkins, id);
+      }
+    }
+    if (typeof record.activeSkin === 'string' && game.unlockedSkins.includes(record.activeSkin)) {
+      game.activeSkin = record.activeSkin;
+    }
+    if (Array.isArray(record.unlockedTrails)) {
+      for (const id of record.unlockedTrails) {
+        if (TRAIL_STYLES.some((t) => t.id === id)) unlockUnique(game.unlockedTrails, id);
+      }
+    }
+    if (typeof record.activeTrail === 'string' && game.unlockedTrails.includes(record.activeTrail)) {
+      game.activeTrail = record.activeTrail;
+    }
+    if (Array.isArray(record.unlockedCodex)) {
+      for (const id of record.unlockedCodex) {
+        if (PLANET_CODEX.some((p) => p.id === id)) unlockUnique(game.unlockedCodex, id);
+      }
+    }
+    if (Array.isArray(record.achievements)) {
+      for (const id of record.achievements) {
+        if (typeof id === 'string') unlockUnique(game.achievements, id);
+      }
     }
     if (record.levelStars && typeof record.levelStars === 'object') {
       for (const [id, stars] of Object.entries(record.levelStars)) {
@@ -148,6 +204,30 @@ const store = {
     game.totalStardust += Math.round(delta);
     cloud.changed();
   },
+  recordDock(codexId) {
+    game.dockCount += 1;
+    if (codexId) unlockUnique(game.unlockedCodex, codexId);
+    if (game.dockCount >= 5) unlockUnique(game.achievements, 'five_docks');
+    cloud.changed();
+  },
+  recordPerfect() {
+    game.perfectCount += 1;
+    unlockUnique(game.achievements, 'first_perfect');
+    cloud.changed();
+  },
+  recordAchievement(id) {
+    if (unlockUnique(game.achievements, id)) {
+      cloud.changed();
+      return true;
+    }
+    return false;
+  },
+  recordRunScore(score) {
+    if (Number.isFinite(score) && score > game.bestRunScore) {
+      game.bestRunScore = Math.round(score);
+      cloud.changed();
+    }
+  },
   recordLevelStars(systemId, stars) {
     if (!systemId || !Number.isFinite(stars) || stars <= 0) return false;
     const clamped = Math.max(1, Math.min(3, Math.floor(stars)));
@@ -159,6 +239,45 @@ const store = {
       return true;
     }
     return false;
+  },
+  togglePredictLine() {
+    game.showPredictLine = !game.showPredictLine;
+    cloud.changed();
+    return game.showPredictLine;
+  },
+  selectOrUnlockSkin(skinId) {
+    const skin = SHIP_SKINS.find((s) => s.id === skinId);
+    if (!skin) return { ok: false, msg: '未知涂装' };
+    if (game.unlockedSkins.includes(skin.id)) {
+      game.activeSkin = skin.id;
+      cloud.changed();
+      return { ok: true, msg: `已装备「${skin.name}」` };
+    }
+    if (game.totalStardust < skin.cost) {
+      return { ok: false, msg: `星尘不足（需 ${skin.cost}）` };
+    }
+    game.totalStardust -= skin.cost;
+    game.unlockedSkins.push(skin.id);
+    game.activeSkin = skin.id;
+    cloud.changed();
+    return { ok: true, msg: `已解锁「${skin.name}」` };
+  },
+  selectOrUnlockTrail(trailId) {
+    const tr = TRAIL_STYLES.find((t) => t.id === trailId);
+    if (!tr) return { ok: false, msg: '未知拖尾' };
+    if (game.unlockedTrails.includes(tr.id)) {
+      game.activeTrail = tr.id;
+      cloud.changed();
+      return { ok: true, msg: `已切换「${tr.name}」` };
+    }
+    if (game.totalStardust < tr.cost) {
+      return { ok: false, msg: `星尘不足（需 ${tr.cost}）` };
+    }
+    game.totalStardust -= tr.cost;
+    game.unlockedTrails.push(tr.id);
+    game.activeTrail = tr.id;
+    cloud.changed();
+    return { ok: true, msg: `已解锁「${tr.name}」` };
   },
   saveProgress() {
     cloud.changed();
@@ -237,19 +356,19 @@ function render() {
     active.render(ctx);
   } else {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = '#050816';
+    ctx.fillStyle = '#091223';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
   }
   if (wanted !== 'detail' || activeName === wanted || !box) return;
   app.applyDesignTransform(ctx);
-  ctx.fillStyle = '#0d1530';
+  ctx.fillStyle = '#0e1b33';
   ctx.fillRect(box.left, box.bottom - MIN_HIT, box.right - box.left, MIN_HIT);
   ctx.fillStyle = '#e0f2fe';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.font = '28px ' + font;
   ctx.fillText(
-    loadFailed ? '星图加载失败，点此重试' : '正在展开深空星图…',
+    loadFailed ? '星图加载失败，点此重试' : '正在展开横屏星图…',
     (box.left + box.right) / 2,
     box.bottom - MIN_HIT / 2,
   );
@@ -443,8 +562,5 @@ dy.onLifecycleChange((state) => {
   if (state.type === 'show') void cloud.start();
   switchScene(state.scene ?? 'feed');
   if (readyCalled && state.type === 'show') setTimeout(prefetchDetailIfFeed, 0);
-  if (frameId === null) {
-    last = performance.now();
-    frameId = requestAnimationFrame(frame);
-  }
+  invalidate();
 });
